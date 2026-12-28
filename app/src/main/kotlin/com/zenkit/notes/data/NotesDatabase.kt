@@ -4,16 +4,49 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.zenkit.notes.domain.BlockCodec
 
-@Database(entities = [NoteEntity::class], version = 1, exportSchema = false)
+@Database(entities = [NoteEntity::class, LibraryEntity::class], version = 2, exportSchema = false)
 abstract class NotesDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
+    abstract fun libraryDao(): LibraryDao
 
     companion object {
+        /**
+         * v1 stored a single plain-text `content` column. v2 adds structured blocks plus local
+         * libraries and soft delete. Existing rows keep their text as paragraph blocks so no data
+         * is lost when upgrading from the MVP build.
+         */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN blocks TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE notes ADD COLUMN libraryId INTEGER")
+                db.execSQL("ALTER TABLE notes ADD COLUMN deletedAt INTEGER")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS libraries (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "name TEXT NOT NULL, " +
+                        "createdAt INTEGER NOT NULL)",
+                )
+                db.query("SELECT id, content FROM notes").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(0)
+                        val content = cursor.getString(1) ?: ""
+                        val blocks = BlockCodec.encode(BlockCodec.fromLegacyContent(content))
+                        db.execSQL("UPDATE notes SET blocks = ? WHERE id = ?", arrayOf<Any>(blocks, id))
+                    }
+                }
+            }
+        }
+
         fun build(context: Context): NotesDatabase = Room.databaseBuilder(
             context.applicationContext,
             NotesDatabase::class.java,
             "notes.db",
-        ).build()
+        )
+            .addMigrations(MIGRATION_1_2)
+            .build()
     }
 }

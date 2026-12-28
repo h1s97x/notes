@@ -1,7 +1,9 @@
 package com.zenkit.notes.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.zenkit.notes.domain.BlockCodec
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.TagCodec
 
@@ -14,17 +16,25 @@ data class NoteEntity(
     val tags: String,
     val createdAt: Long,
     val updatedAt: Long,
+    @ColumnInfo(defaultValue = "") val blocks: String = "",
+    val libraryId: Long? = null,
+    val deletedAt: Long? = null,
 )
 
-internal fun NoteEntity.toDomain(): Note = Note(
-    id = id,
-    title = title,
-    content = content,
-    pinned = pinned,
-    tags = TagCodec.decode(tags),
-    createdAt = createdAt,
-    updatedAt = updatedAt,
-)
+internal fun NoteEntity.toDomain(): Note {
+    val parsed = if (blocks.isNotBlank()) BlockCodec.decode(blocks) else BlockCodec.fromLegacyContent(content)
+    return Note(
+        id = id,
+        title = title,
+        blocks = parsed,
+        pinned = pinned,
+        tags = TagCodec.decode(tags),
+        libraryId = libraryId,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        deletedAt = deletedAt,
+    )
+}
 
 internal fun Note.toEntity(): NoteEntity = NoteEntity(
     id = id,
@@ -34,4 +44,7 @@ internal fun Note.toEntity(): NoteEntity = NoteEntity(
     tags = TagCodec.encode(tags),
     createdAt = createdAt,
     updatedAt = updatedAt,
+    blocks = BlockCodec.encode(blocks),
+    libraryId = libraryId,
+    deletedAt = deletedAt,
 )

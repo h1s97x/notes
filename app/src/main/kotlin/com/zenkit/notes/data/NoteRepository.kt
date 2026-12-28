@@ -1,13 +1,28 @@
 package com.zenkit.notes.data
 
+import com.zenkit.notes.domain.BackupPayload
+import com.zenkit.notes.domain.ImportSummary
+import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteSorter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-class NoteRepository(private val dao: NoteDao) : NotesStore {
-    override val notes: Flow<List<Note>> = dao.observeAll().map { entities ->
+class NoteRepository(
+    private val dao: NoteDao,
+    private val libraryDao: LibraryDao,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : NotesStore {
+    override val notes: Flow<List<Note>> = dao.observeActive().map { entities ->
         NoteSorter.sorted(entities.map { it.toDomain() })
+    }
+
+    override val trash: Flow<List<Note>> = dao.observeTrash().map { entities ->
+        entities.map { it.toDomain() }
+    }
+
+    override val libraries: Flow<List<Library>> = libraryDao.observeAll().map { entities ->
+        entities.map { it.toDomain() }
     }
 
     override suspend fun findById(id: Long): Note? = dao.findById(id)?.toDomain()
@@ -19,5 +34,86 @@ class NoteRepository(private val dao: NoteDao) : NotesStore {
 
     override suspend fun delete(id: Long) {
         dao.deleteById(id)
+    }
+
+    override suspend fun moveToTrash(id: Long, at: Long) {
+        dao.markDeleted(id, at)
+    }
+
+    override suspend fun restore(id: Long) {
+        dao.restore(id)
+    }
+
+    override suspend fun emptyTrash() {
+        dao.purgeTrash()
+    }
+
+    override suspend fun saveLibrary(name: String): Library {
+        val clean = name.trim().take(24)
+        require(clean.isNotEmpty()) { "library name is blank" }
+        val existing = libraryDao.findByName(clean)
+        if (existing != null) return existing.toDomain()
+        val now = clock()
+        val entity = LibraryEntity(name = clean, createdAt = now)
+        val id = libraryDao.upsert(entity)
+        return Library(id = id, name = clean, createdAt = now)
+    }
+
+    override suspend fun deleteLibrary(id: Long) {
+        dao.clearLibrary(id)
+        libraryDao.deleteById(id)
+    }
+
+    override suspend fun allNotes(): List<Note> = dao.findAll().map { it.toDomain() }
+
+    override suspend fun allLibraries(): List<Library> = libraryDao.getAll().map { it.toDomain() }
+
+    override suspend fun importBackup(payload: BackupPayload): ImportSummary {
+        val now = clock()
+        val known = libraryDao.getAll().toMutableList()
+        val libraryMap = HashMap<Long, Long>()
+        var importedLibraries = 0
+        for (library in payload.libraries) {
+            val name = library.name.trim().take(24)
+            if (name.isEmpty()) continue
+            val match = known.firstOrNull { it.name == name }
+            if (match != null) {
+                libraryMap[library.id] = match.id
+            } else {
+                val entity = LibraryEntity(name = name, createdAt = library.createdAt.takeIf { it > 0 } ?: now)
+                val newId = libraryDao.upsert(entity)
+                known.add(entity.copy(id = newId))
+                libraryMap[library.id] = newId
+                importedLibraries++
+            }
+        }
+        var importedNotes = 0
+        var skipped = 0
+        for (note in payload.notes) {
+            if (note.title.isBlank() && note.blocks.all { it.isBlank }) {
+                skipped++
+                continue
+            }
+            val createdAt = note.createdAt.takeIf { it > 0 } ?: now
+            val updatedAt = note.updatedAt.takeIf { it > 0 } ?: createdAt
+            val copyNote = Note(
+                id = 0L,
+                title = note.title,
+                blocks = note.blocks,
+                pinned = note.pinned,
+                tags = note.tags,
+                libraryId = note.libraryId?.let { libraryMap[it] },
+                createdAt = createdAt,
+                updatedAt = updatedAt,
+                deletedAt = note.deletedAt,
+            )
+            dao.upsert(copyNote.toEntity())
+            importedNotes++
+        }
+        return ImportSummary(
+            importedNotes = importedNotes,
+            importedLibraries = importedLibraries,
+            skipped = skipped,
+        )
     }
 }

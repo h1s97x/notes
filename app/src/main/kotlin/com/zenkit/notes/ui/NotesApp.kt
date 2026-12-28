@@ -123,6 +123,7 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
             gestureGuard = settings.gestureGuard,
             autoSave = settings.autoSave,
             imageStore = imageStore,
+            snackbarHostState = snackbarHostState,
             viewModel = viewModel,
         )
     } else {

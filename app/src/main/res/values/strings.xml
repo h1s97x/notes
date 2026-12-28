@@ -105,6 +105,7 @@
     <string name="editor_saving">正在保存…</string>
     <string name="editor_unsaved">等待自动保存</string>
     <string name="editor_unsaved_manual">未保存，点「完成」保存</string>
+    <string name="editor_save_failed">保存失败，点「完成」重试</string>
     <string name="editor_autosave_hint">输入后自动保存到本机</string>
     <string name="editor_pin">置顶便签</string>
     <string name="editor_unpin">取消置顶</string>

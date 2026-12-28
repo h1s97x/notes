@@ -45,6 +45,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -143,6 +145,7 @@ fun EditorScreen(
     gestureGuard: Boolean,
     autoSave: Boolean,
     imageStore: ImageStore,
+    snackbarHostState: SnackbarHostState,
     viewModel: NotesViewModel,
 ) {
     val palette = LocalNotesPalette.current
@@ -239,6 +242,7 @@ fun EditorScreen(
 
     Scaffold(
         containerColor = palette.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             EditorTopBar(
                 canUndo = state.canUndo,
@@ -689,6 +693,7 @@ private fun EditorMetaRow(
         null
     }
     val statusText = when {
+        state.saveFailed -> stringResource(R.string.editor_save_failed)
         state.isSaving -> stringResource(R.string.editor_saving)
         state.hasUnsavedChanges && !autoSave -> stringResource(R.string.editor_unsaved_manual)
         else -> null
@@ -710,7 +715,7 @@ private fun EditorMetaRow(
             Text(
                 text = meta,
                 style = MaterialTheme.typography.labelMedium,
-                color = palette.muted,
+                color = if (state.saveFailed) palette.danger else palette.muted,
             )
         }
         if (state.outline.isNotEmpty()) {
@@ -1235,7 +1240,7 @@ private fun BlockTextField(
                 raw
             }
             value = limited
-            viewModel.onBlockTextChange(block.id, limited.text, limited.selection.end)
+            viewModel.onBlockTextChange(block.id, limited.text, limited.selection.min, limited.selection.max)
         },
         modifier = modifier
             .fillMaxWidth()

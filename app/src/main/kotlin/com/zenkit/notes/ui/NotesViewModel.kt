@@ -107,6 +107,7 @@ data class EditorUiState(
     val savedAt: Long? = null,
     val revision: Long = 0L,
     val isSaving: Boolean = false,
+    val saveFailed: Boolean = false,
     val hasUnsavedChanges: Boolean = false,
     val isLoading: Boolean = false,
     val isClosing: Boolean = false,
@@ -527,6 +528,12 @@ class NotesViewModel(
             _editorState.value = null
             return
         }
+        if (current.saveFailed) {
+            // The previous save failed and the failure has been shown; the second tap leaves anyway.
+            _editorState.value = null
+            resetHistory()
+            return
+        }
         if (!current.hasUnsavedChanges || (current.isNew && current.isBlankDraft)) {
             _editorState.value = null
             resetHistory()
@@ -537,8 +544,14 @@ class NotesViewModel(
             try {
                 awaitSavesClean()
             } finally {
-                _editorState.value = null
-                resetHistory()
+                val latest = _editorState.value
+                if (latest != null && latest.hasUnsavedChanges) {
+                    // Save failed: stay in the editor so nothing is lost silently.
+                    _editorState.value = latest.copy(isClosing = false, saveFailed = true)
+                } else {
+                    _editorState.value = null
+                    resetHistory()
+                }
             }
         }
     }
@@ -618,20 +631,25 @@ class NotesViewModel(
 
     fun onBlockFocused(blockId: Long) {
         val current = _editorState.value ?: return
-        if (current.focusedBlockId == blockId) return
-        _editorState.value = current.copy(focusedBlockId = blockId)
+        // Drop a stale range selection from another block so the format panel never
+        // points at text the user is no longer editing.
+        val selection = current.selection?.takeIf { it.blockId == blockId }
+        if (current.focusedBlockId == blockId && current.selection == selection) return
+        _editorState.value = current.copy(focusedBlockId = blockId, selection = selection)
     }
 
-    fun onBlockTextChange(blockId: Long, newText: String, cursor: Int) {
+    fun onBlockTextChange(blockId: Long, newText: String, selectionStart: Int, selectionEnd: Int) {
         val current = _editorState.value ?: return
         if (current.isLoading || current.isClosing) return
         val block = current.blocks.firstOrNull { it.id == blockId } ?: return
         val old = block.text
+        val start = minOf(selectionStart, selectionEnd).coerceIn(0, newText.length)
+        val end = maxOf(selectionStart, selectionEnd).coerceIn(0, newText.length)
         if (newText == old) {
-            onBlockSelectionChange(blockId, cursor, cursor)
+            onBlockSelectionChange(blockId, start, end)
             return
         }
-        val safeCursor = cursor.coerceIn(0, newText.length)
+        val safeCursor = end
 
         // Detect a newly typed "/" in a regular text block to open the insert menu.
         val typedSlash = block.type.isText && block.type != BlockType.CODE &&
@@ -670,7 +688,9 @@ class NotesViewModel(
         }
 
         mutateEditor(blockId = blockId, coalesce = true) { state ->
-            val slash = state.slash?.takeIf { it.blockId == blockId && it.triggerIndex < newText.length && newText[it.triggerIndex] == '/' }
+            val slash = state.slash?.takeIf {
+                it.blockId == blockId && it.triggerIndex in 0 until newText.length && newText[it.triggerIndex] == '/'
+            }
             state.copy(
                 blocks = BlockOps.updateText(state.blocks, blockId, newText, safeCursor, safeCursor),
                 selection = BlockSelection(blockId, safeCursor, safeCursor),
@@ -778,26 +798,39 @@ class NotesViewModel(
         when {
             target == BlockType.DIVIDER || target == BlockType.TABLE || target == BlockType.IMAGE -> {
                 val newBlockId: Long
+                var trailingId: Long? = null
                 if (blank) {
                     blocks = BlockOps.convert(blocks, block.id, target)
                     newBlockId = block.id
+                    if (target == BlockType.DIVIDER) {
+                        // A divider has no text field, so always leave an editable paragraph after it.
+                        val paragraphId = com.zenkit.notes.domain.Blocks.nextId(blocks)
+                        blocks = BlockOps.insertAfter(
+                            blocks,
+                            BlockOps.indexOf(blocks, block.id),
+                            listOf(Block(id = paragraphId, type = BlockType.PARAGRAPH)),
+                        )
+                        trailingId = paragraphId
+                    }
                 } else {
                     newBlockId = com.zenkit.notes.domain.Blocks.nextId(blocks)
                     val inserted = mutableListOf(com.zenkit.notes.domain.Blocks.paragraph(newBlockId, target))
                     if (target == BlockType.DIVIDER) {
                         inserted.add(Block(id = newBlockId + 1, type = BlockType.PARAGRAPH))
+                        trailingId = newBlockId + 1
                     }
                     blocks = BlockOps.insertAfter(blocks, BlockOps.indexOf(blocks, block.id), inserted)
                 }
-                if (target == BlockType.IMAGE) {
-                    pickImageBlockId = newBlockId
-                    focusBlockId = newBlockId
-                } else if (target == BlockType.TABLE) {
-                    focusBlockId = null
-                } else {
-                    val afterDivider = blocks.firstOrNull { it.id == newBlockId + 1 }
-                    focusBlockId = afterDivider?.id ?: if (!blank) block.id else null
-                    focusCursor = if (focusBlockId == block.id) updated.text.length else 0
+                when (target) {
+                    BlockType.IMAGE -> {
+                        pickImageBlockId = newBlockId
+                        focusBlockId = newBlockId
+                    }
+                    BlockType.TABLE -> focusBlockId = null
+                    else -> {
+                        focusBlockId = trailingId ?: if (!blank) block.id else null
+                        focusCursor = if (focusBlockId == block.id) updated.text.length else 0
+                    }
                 }
             }
             else -> {
@@ -1162,12 +1195,15 @@ class NotesViewModel(
                             createdAt = saved.createdAt,
                             updatedAt = saved.updatedAt,
                             savedAt = saved.updatedAt,
+                            saveFailed = false,
                             hasUnsavedChanges = latest.revision > current.revision,
                         )
                         if (_editorState.value?.hasUnsavedChanges != true) break
                     }
                 } catch (_: Exception) {
-                    // Keep the dirty flag so the next edit, close or onStop retries the save.
+                    // Keep the dirty flag so the next edit, close or onStop retries the save,
+                    // and surface the failure instead of silently pretending everything is fine.
+                    _editorState.value?.let { _editorState.value = it.copy(saveFailed = true) }
                 } finally {
                     val latest = _editorState.value
                     if (latest != null && !latest.isLoading) {

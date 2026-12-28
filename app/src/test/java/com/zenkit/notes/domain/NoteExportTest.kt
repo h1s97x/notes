@@ -1,0 +1,91 @@
+package com.zenkit.notes.domain
+
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class NoteExportTest {
+    private val zone = ZoneId.of("Asia/Shanghai")
+    private val now = ZonedDateTime.of(2026, 12, 28, 15, 30, 0, 0, zone).toInstant().toEpochMilli()
+
+    private val blocks = listOf(
+        Block(id = 1, type = BlockType.HEADING1, text = "今天计划"),
+        Block(id = 2, type = BlockType.TODO, text = "买牛奶", checked = true),
+        Block(id = 3, type = BlockType.TODO, text = "写周报"),
+        Block(
+            id = 4,
+            type = BlockType.PARAGRAPH,
+            text = "很重要",
+            ranges = listOf(InlineRange(0, 3, bold = true, color = 1, highlight = 1)),
+        ),
+        Block(id = 5, type = BlockType.DIVIDER),
+        Block(
+            id = 6,
+            type = BlockType.TABLE,
+            table = TableData(listOf(listOf("项目", "金额"), listOf("午餐", "25|30"))),
+        ),
+        Block(id = 7, type = BlockType.CODE, text = "fun main() {}"),
+        Block(id = 8, type = BlockType.IMAGE, images = listOf("a.jpg")),
+        Block(id = 9, type = BlockType.QUOTE, text = "引用一句话"),
+    )
+
+    @Test
+    fun `markdown export includes block syntax and inline markers`() {
+        val md = NoteExport.toMarkdown("周末 计划", blocks)
+
+        assertTrue(md.startsWith("# 周末 计划\n\n"))
+        assertTrue(md.contains("## 今天计划"))
+        assertTrue(md.contains("- [x] 买牛奶"))
+        assertTrue(md.contains("- [ ] 写周报"))
+        assertTrue(md.contains("==**很重要**=="))
+        assertTrue(md.contains("---"))
+        assertTrue(md.contains("| 项目 | 金额 |"))
+        assertTrue(md.contains("| --- | --- |"))
+        assertTrue(md.contains("25\\|30"))
+        assertTrue(md.contains("```\nfun main() {}\n```"))
+        assertTrue(md.contains("![图片](a.jpg)"))
+        assertTrue(md.contains("> 引用一句话"))
+    }
+
+    @Test
+    fun `html export escapes markup and keeps inline styles`() {
+        val html = NoteExport.toHtml("<测试>", listOf(
+            Block(id = 1, type = BlockType.PARAGRAPH, text = "a < b & c", ranges = listOf(InlineRange(0, 1, bold = true, strike = true, highlight = 2))),
+            Block(id = 2, type = BlockType.TODO, text = "任务", checked = true),
+            Block(id = 3, type = BlockType.CODE, text = "<script>"),
+        ))
+
+        assertTrue(html.contains("<title>&lt;测试&gt;</title>"))
+        assertTrue(html.contains("&lt; b &amp; c"))
+        assertTrue(html.contains("<strong>a</strong>"))
+        assertTrue(html.contains("<s>"))
+        assertTrue(html.contains("<mark style=\"background:"))
+        assertTrue(html.contains("☑ 任务"))
+        assertTrue(html.contains("<pre><code>&lt;script&gt;</code></pre>"))
+    }
+
+    @Test
+    fun `txt export keeps readable structure`() {
+        val txt = NoteExport.toTxt("标题", blocks)
+
+        assertTrue(txt.startsWith("标题\n\n"))
+        assertTrue(txt.contains("☑ 买牛奶"))
+        assertTrue(txt.contains("☐ 写周报"))
+        assertTrue(txt.contains("午餐\t25|30"))
+        assertTrue(txt.contains("[图片]"))
+        assertTrue(txt.endsWith("\n"))
+        assertFalse(txt.contains("\n\n\n"))
+    }
+
+    @Test
+    fun `export file name sanitizes illegal characters`() {
+        val name = NoteExport.exportFileName("便签", " 周末/计划: A?B*C ", "md", now, zone)
+        val backup = NoteExport.exportFileName("zenkit-notes-backup", "", "json", now, zone)
+
+        assertEquals("便签-周末-计划-A-B-C-20261228-1530.md", name)
+        assertEquals("zenkit-notes-backup-无标题-20261228-1530.json", backup)
+    }
+}

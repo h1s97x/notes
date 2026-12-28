@@ -5,19 +5,48 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class NoteSearchTest {
+    private fun textBlocks(text: String): List<Block> = BlockCodec.fromLegacyContent(text)
+
     private val notes = listOf(
-        Note(id = 1, title = "周末采购", content = "牛奶、鸡蛋和 Coffee", tags = listOf("生活", "清单"), updatedAt = 300),
-        Note(id = 2, title = "工作周报", content = "整理本周项目进度", tags = listOf("工作"), updatedAt = 200),
-        Note(id = 3, title = "", content = "记得给妈妈打电话", tags = listOf("家人"), updatedAt = 100),
+        Note(
+            id = 1,
+            title = "周末采购",
+            blocks = textBlocks("牛奶、鸡蛋和 Coffee"),
+            tags = listOf("生活", "清单"),
+            updatedAt = 300,
+            libraryId = 10,
+        ),
+        Note(
+            id = 2,
+            title = "工作周报",
+            blocks = textBlocks("整理本周项目进度"),
+            tags = listOf("工作"),
+            updatedAt = 200,
+            pinned = true,
+        ),
+        Note(
+            id = 3,
+            title = "",
+            blocks = textBlocks("记得给妈妈打电话"),
+            tags = listOf("家人"),
+            updatedAt = 100,
+        ),
+        Note(
+            id = 4,
+            title = "已删除",
+            blocks = textBlocks("回收站里的内容"),
+            updatedAt = 400,
+            deletedAt = 500,
+        ),
     )
 
     @Test
-    fun `blank query returns everything`() {
-        assertEquals(notes, NoteSearch.filter(notes, "   ", null))
+    fun `blank query returns active notes`() {
+        assertEquals(listOf(1L, 2L, 3L), NoteSearch.filter(notes, "   ", null).map { it.id })
     }
 
     @Test
-    fun `search matches title content and tags ignoring case`() {
+    fun `search matches title blocks and tags ignoring case`() {
         assertEquals(listOf(1L), NoteSearch.filter(notes, "coffee", null).map { it.id })
         assertEquals(listOf(2L), NoteSearch.filter(notes, "周报", null).map { it.id })
         assertEquals(listOf(3L), NoteSearch.filter(notes, "家人", null).map { it.id })
@@ -41,6 +70,24 @@ class NoteSearchTest {
         assertEquals(listOf(1L), NoteSearch.filter(notes, "牛奶", "清单").map { it.id })
         assertEquals(listOf(1L), NoteSearch.filter(notes, "", "清单").map { it.id })
         assertTrue(NoteSearch.filter(notes, "周报", "生活").isEmpty())
+    }
+
+    @Test
+    fun `library and pinned filters narrow results`() {
+        assertEquals(listOf(1L), NoteSearch.filter(notes, "", null, libraryId = 10).map { it.id })
+        assertEquals(listOf(2L), NoteSearch.filter(notes, "", null, onlyPinned = true).map { it.id })
+    }
+
+    @Test
+    fun `search also looks inside table cells`() {
+        val tableNote = Note(
+            id = 5,
+            blocks = listOf(
+                Block(id = 1, type = BlockType.TABLE, table = TableData(listOf(listOf("季度", "预算"), listOf("Q4", "三千")))),
+            ),
+        )
+
+        assertEquals(listOf(5L), NoteSearch.filter(listOf(tableNote), "预算", null).map { it.id })
     }
 
     @Test

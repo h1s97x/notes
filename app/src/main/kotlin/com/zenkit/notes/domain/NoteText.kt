@@ -6,12 +6,12 @@ object NoteText {
 
     fun displayTitle(
         title: String,
-        content: String,
+        blocks: List<Block>,
         maxCodePoints: Int = TITLE_MAX_CODE_POINTS,
     ): String {
         val explicit = TextUtil.collapseWhitespace(title)
         if (explicit.isNotEmpty()) return explicit
-        val firstLine = content.lineSequence()
+        val firstLine = Blocks.plainText(blocks).lineSequence()
             .map { it.trim() }
             .firstOrNull { it.isNotEmpty() }
             .orEmpty()
@@ -20,10 +20,11 @@ object NoteText {
 
     fun preview(
         title: String,
-        content: String,
+        blocks: List<Block>,
         maxCodePoints: Int = PREVIEW_MAX_CODE_POINTS,
     ): String {
-        val lines = content.lines()
+        val lines = Blocks.plainText(blocks)
+            .lines()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
         val bodyLines = if (title.isBlank()) lines.drop(1) else lines

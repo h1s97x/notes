@@ -5,11 +5,21 @@ import java.util.Locale
 object NoteSearch {
     private val whitespace = Regex("[\\s\\u3000]+")
 
-    fun filter(notes: List<Note>, query: String, tag: String?): List<Note> {
+    fun filter(
+        notes: List<Note>,
+        query: String,
+        tag: String? = null,
+        libraryId: Long? = null,
+        onlyPinned: Boolean = false,
+    ): List<Note> {
         val normalizedTag = tag?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
         val tokens = tokenize(query)
         return notes.filter { note ->
-            matchesTag(note, normalizedTag) && tokens.all { token -> contains(note, token) }
+            note.deletedAt == null &&
+                (!onlyPinned || note.pinned) &&
+                (libraryId == null || note.libraryId == libraryId) &&
+                matchesTag(note, normalizedTag) &&
+                tokens.all { token -> contains(note, token) }
         }
     }
 
@@ -27,7 +37,7 @@ object NoteSearch {
 
     private fun contains(note: Note, token: String): Boolean {
         if (note.title.contains(token, ignoreCase = true)) return true
-        if (note.content.contains(token, ignoreCase = true)) return true
+        if (Blocks.searchableText(note.blocks).contains(token, ignoreCase = true)) return true
         return note.tags.any { it.contains(token, ignoreCase = true) }
     }
 }

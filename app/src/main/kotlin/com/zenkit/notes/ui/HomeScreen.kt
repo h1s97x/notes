@@ -1091,6 +1091,7 @@ private fun ListNoteCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GridNoteCard(
     modifier: Modifier = Modifier,
@@ -1188,7 +1189,12 @@ private fun GridNoteCard(
                 }
                 if (note.tags.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    // Two-column cards are narrow: let tags wrap and ellipsize instead of overflowing.
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         note.tags.take(2).forEach { tag -> TagPill(text = tag) }
                     }
                 }
@@ -1251,6 +1257,7 @@ private fun FilterSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 26.dp),
         ) {

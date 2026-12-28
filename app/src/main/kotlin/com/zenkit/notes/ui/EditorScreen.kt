@@ -650,7 +650,9 @@ private fun EditorTopBar(
             )
             if (menuOpen) {
                 Popup(
-                    alignment = Alignment.TopEnd,
+                    // The menu button sits on the start side of the top bar; align the menu to it
+                    // instead of clamping against the screen edge.
+                    alignment = Alignment.TopStart,
                     offset = androidx.compose.ui.unit.IntOffset(0, menuOffsetY),
                     onDismissRequest = onDismissMenu,
                     properties = PopupProperties(focusable = true),

@@ -1,31 +1,46 @@
 package com.zenkit.notes.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +56,81 @@ import com.zenkit.notes.ui.theme.LocalNotesPalette
 import com.zenkit.notes.ui.theme.NotesShapes
 import java.time.DayOfWeek
 import java.time.ZoneId
+
+/**
+ * Clickable with a springy press-down scale so buttons and cards feel responsive.
+ */
+@Composable
+fun Modifier.pressable(
+    enabled: Boolean = true,
+    scaleDown: Float = 0.96f,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    onClick: () -> Unit,
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) scaleDown else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        label = "pressableScale",
+    )
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            enabled = enabled,
+            onClick = onClick,
+        )
+}
+
+/** Rounded floating snackbar matching the app look instead of the squared Material default. */
+@Composable
+fun NotesSnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalNotesPalette.current
+    SnackbarHost(hostState = hostState, modifier = modifier) { data ->
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .widthIn(max = 420.dp),
+            shape = NotesShapes.Control,
+            color = palette.snackbar,
+            contentColor = palette.onSnackbar,
+            shadowElevation = 8.dp,
+        ) {
+            Text(
+                text = data.visuals.message,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.onSnackbar,
+            )
+        }
+    }
+}
+
+/** Shared bottom sheet wrapper: large corner radius, surface color, opens fully. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NotesSheet(
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val palette = LocalNotesPalette.current
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = state,
+        shape = NotesShapes.Sheet,
+        containerColor = palette.surface,
+        contentColor = palette.text,
+        content = content,
+    )
+}
 
 @Composable
 fun noteTimeText(
@@ -108,9 +198,7 @@ fun FilterPill(
 ) {
     val palette = LocalNotesPalette.current
     Surface(
-        modifier = modifier
-            .clip(ZenKitShapes.Pill)
-            .clickable(onClick = onClick),
+        modifier = modifier.pressable(scaleDown = 0.95f, onClick = onClick),
         shape = ZenKitShapes.Pill,
         color = if (selected) palette.accent else palette.surface,
         contentColor = if (selected) palette.onAccent else palette.body,
@@ -179,11 +267,19 @@ fun NotesLoading(modifier: Modifier = Modifier) {
             .padding(vertical = 56.dp),
         contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(28.dp),
-            color = palette.accent,
-            strokeWidth = 3.dp,
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                color = palette.accent,
+                strokeWidth = 3.dp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.loading),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.muted,
+            )
+        }
     }
 }
 
@@ -206,17 +302,24 @@ fun EmptyState(
     ) {
         Box(
             modifier = Modifier
-                .size(68.dp)
-                .background(palette.accentSoft, CircleShape),
+                .size(92.dp)
+                .background(palette.accentSoft.copy(alpha = 0.5f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            AppIcon(
-                kind = icon,
-                contentDescription = null,
-                modifier = Modifier.size(30.dp),
-                tint = palette.onAccentSoft,
-                strokeWidth = 1.8.dp,
-            )
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .background(palette.accentSoft, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                AppIcon(
+                    kind = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp),
+                    tint = palette.onAccentSoft,
+                    strokeWidth = 1.8.dp,
+                )
+            }
         }
         Spacer(Modifier.height(18.dp))
         Text(
@@ -235,9 +338,7 @@ fun EmptyState(
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(20.dp))
             Surface(
-                modifier = Modifier
-                    .clip(ZenKitShapes.Pill)
-                    .clickable(onClick = onAction),
+                modifier = Modifier.pressable(scaleDown = 0.95f, onClick = onAction),
                 shape = ZenKitShapes.Pill,
                 color = palette.accent,
                 contentColor = palette.onAccent,

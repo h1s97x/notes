@@ -35,46 +35,52 @@ data class NotesPalette(
     val highlightSoft: Color,
     val tableHeader: Color,
     val scrim: Color,
+    val snackbar: Color,
+    val onSnackbar: Color,
 ) {
-    val body: Color get() = if (isDark) text.copy(alpha = 0.78f) else text.copy(alpha = 0.72f)
+    val body: Color get() = if (isDark) text.copy(alpha = 0.80f) else text.copy(alpha = 0.74f)
 }
 
 fun lightNotesPalette(): NotesPalette = NotesPalette(
     isDark = false,
-    background = ZenKitColors.LightBackground,
+    background = Color(0xFFF3F3F5),
     surface = ZenKitColors.LightSurface,
-    surfaceAlt = Color(0xFFF5F5F6),
-    text = ZenKitColors.LightText,
-    muted = ZenKitColors.LightMuted,
+    surfaceAlt = Color(0xFFF1F1F3),
+    text = Color(0xFF1A1A1C),
+    muted = Color(0xFF86868B),
     accent = ZenKitColors.Accent,
     onAccent = ZenKitColors.OnAccent,
-    accentSoft = Color(0xFFFFF0E2),
-    onAccentSoft = Color(0xFFA54E00),
-    danger = Color(0xFFD9483F),
-    hairline = Color(0x14000000),
-    codeBackground = Color(0xFFF2F3F5),
-    highlightSoft = Color(0xFFFFF6D6),
-    tableHeader = Color(0xFFF7F7F8),
-    scrim = Color(0x66000000),
+    accentSoft = Color(0xFFFFF0E1),
+    onAccentSoft = Color(0xFFB45200),
+    danger = Color(0xFFE0453C),
+    hairline = Color(0x12000000),
+    codeBackground = Color(0xFFF4F5F7),
+    highlightSoft = Color(0xFFFFF4CC),
+    tableHeader = Color(0xFFF6F6F8),
+    scrim = Color(0x59000000),
+    snackbar = Color(0xFF2C2C30),
+    onSnackbar = Color(0xFFFFFFFF),
 )
 
 fun darkNotesPalette(): NotesPalette = NotesPalette(
     isDark = true,
-    background = ZenKitColors.DarkBackground,
-    surface = ZenKitColors.DarkSurface,
-    surfaceAlt = Color(0xFF343438),
-    text = ZenKitColors.DarkText,
-    muted = ZenKitColors.DarkMuted,
+    background = Color(0xFF0F0F11),
+    surface = Color(0xFF1B1B1E),
+    surfaceAlt = Color(0xFF26262A),
+    text = Color(0xFFF2F2F4),
+    muted = Color(0xFF9A9AA0),
     accent = ZenKitColors.DarkAccent,
     onAccent = ZenKitColors.OnAccent,
-    accentSoft = Color(0xFF3D2A1B),
-    onAccentSoft = Color(0xFFFFB26B),
+    accentSoft = Color(0xFF3A2717),
+    onAccentSoft = Color(0xFFFFB877),
     danger = Color(0xFFFF6B61),
-    hairline = Color(0x1AFFFFFF),
-    codeBackground = Color(0xFF2A2A2E),
-    highlightSoft = Color(0xFF3E3820),
-    tableHeader = Color(0xFF303034),
+    hairline = Color(0x1FFFFFFF),
+    codeBackground = Color(0xFF232327),
+    highlightSoft = Color(0xFF3A3418),
+    tableHeader = Color(0xFF2A2A2E),
     scrim = Color(0x99000000),
+    snackbar = Color(0xFFEDEDF0),
+    onSnackbar = Color(0xFF1A1A1C),
 )
 
 val LocalNotesPalette = staticCompositionLocalOf { lightNotesPalette() }
@@ -83,23 +89,25 @@ val LocalAppFontScale = compositionLocalOf { 1f }
 
 object NotesShapes {
     val Pill = RoundedCornerShape(50)
-    val Panel = RoundedCornerShape(22.dp)
-    val Control = RoundedCornerShape(14.dp)
-    val Menu = RoundedCornerShape(16.dp)
-    val Block = RoundedCornerShape(12.dp)
+    val Panel = RoundedCornerShape(24.dp)
+    val Control = RoundedCornerShape(16.dp)
+    val Menu = RoundedCornerShape(18.dp)
+    val Block = RoundedCornerShape(14.dp)
+    val Sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 }
 
 private val NotesTypography = Typography(
     headlineLarge = TextStyle(
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp,
+        letterSpacing = (-0.6).sp,
     ),
     titleLarge = TextStyle(
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 23.sp,
+        lineHeight = 29.sp,
         fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
         fontSize = 17.sp,
@@ -113,17 +121,17 @@ private val NotesTypography = Typography(
     ),
     bodyLarge = TextStyle(
         fontSize = 16.sp,
-        lineHeight = 26.sp,
+        lineHeight = 27.sp,
         fontWeight = FontWeight.Normal,
     ),
     bodyMedium = TextStyle(
         fontSize = 14.sp,
-        lineHeight = 21.sp,
+        lineHeight = 22.sp,
         fontWeight = FontWeight.Normal,
     ),
     bodySmall = TextStyle(
         fontSize = 12.sp,
-        lineHeight = 17.sp,
+        lineHeight = 18.sp,
         fontWeight = FontWeight.Normal,
     ),
     labelLarge = TextStyle(

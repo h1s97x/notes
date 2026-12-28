@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,7 +47,9 @@ import com.zenkit.notes.ui.components.AppIcon
 import com.zenkit.notes.ui.components.AppIconKind
 import com.zenkit.notes.ui.components.ConfirmDialog
 import com.zenkit.notes.ui.components.EmptyState
+import com.zenkit.notes.ui.components.NotesSnackbarHost
 import com.zenkit.notes.ui.components.noteTimeText
+import com.zenkit.notes.ui.components.pressable
 import com.zenkit.notes.ui.theme.LocalNotesPalette
 import com.zenkit.notes.ui.theme.NotesPalette
 import com.zenkit.notes.ui.theme.NotesShapes
@@ -98,7 +99,7 @@ fun TrashScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { NotesSnackbarHost(hostState = snackbarHostState) },
     ) { inner ->
         if (notes.isEmpty()) {
             Column(
@@ -132,6 +133,7 @@ fun TrashScreen(
                 }
                 items(items = notes, key = { it.id }) { note ->
                     TrashNoteCard(
+                        modifier = Modifier.animateItem(),
                         note = note,
                         palette = palette,
                         nowMillis = nowMillis,
@@ -173,6 +175,7 @@ fun TrashScreen(
 
 @Composable
 private fun TrashNoteCard(
+    modifier: Modifier = Modifier,
     note: Note,
     palette: NotesPalette,
     nowMillis: Long,
@@ -183,7 +186,7 @@ private fun TrashNoteCard(
     val title = NoteText.displayTitle(note.title, note.blocks).ifBlank { stringResource(R.string.note_untitled) }
     val preview = NoteText.preview(note.title, note.blocks)
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = NotesShapes.Panel,
         color = palette.surface,
         border = BorderStroke(1.dp, palette.hairline),
@@ -267,7 +270,7 @@ fun SubScreenTopBar(
             modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onBack)
+                .pressable(scaleDown = 0.88f, onClick = onBack)
                 .semantics { contentDescription = backLabel },
             contentAlignment = Alignment.Center,
         ) {

@@ -201,7 +201,6 @@ fun SettingsScreen(
                             tint = palette.accent,
                             strokeWidth = 2.2.dp,
                         )
-                        Spacer(Modifier.height(0.dp))
                         Text(
                             text = stringResource(R.string.settings_privacy),
                             modifier = Modifier.padding(start = 6.dp),

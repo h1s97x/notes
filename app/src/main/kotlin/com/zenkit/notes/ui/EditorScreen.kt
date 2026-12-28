@@ -5,6 +5,13 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -45,7 +52,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -76,6 +82,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -125,10 +133,13 @@ import com.zenkit.notes.ui.components.ConfirmDialog
 import com.zenkit.notes.ui.components.DeleteNoteDialog
 import com.zenkit.notes.ui.components.FilterPill
 import com.zenkit.notes.ui.components.LibraryPickerDialog
+import com.zenkit.notes.ui.components.NotesSheet
+import com.zenkit.notes.ui.components.NotesSnackbarHost
 import com.zenkit.notes.ui.components.PopupMenuItem
 import com.zenkit.notes.ui.components.PopupMenuSurface
 import com.zenkit.notes.ui.components.RemovableTagChip
 import com.zenkit.notes.ui.components.noteTimeText
+import com.zenkit.notes.ui.components.pressable
 import com.zenkit.notes.ui.theme.LocalNotesPalette
 import com.zenkit.notes.ui.theme.NotesPalette
 import com.zenkit.notes.ui.theme.NotesShapes
@@ -245,7 +256,7 @@ fun EditorScreen(
 
     Scaffold(
         containerColor = palette.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { NotesSnackbarHost(hostState = snackbarHostState) },
         topBar = {
             EditorTopBar(
                 canUndo = state.canUndo,
@@ -410,63 +421,95 @@ fun EditorScreen(
 
             val slash = state.slash
             val rangeSelection = state.rangeSelection
-            when {
-                slash != null -> SlashPanel(
-                    slash = slash,
-                    palette = palette,
-                    onCommand = viewModel::onSlashCommand,
-                    onDismiss = viewModel::onDismissSlash,
-                )
-                state.isSelecting -> BlockActionBar(
-                    selectedCount = state.selectedBlockIds.size,
-                    palette = palette,
-                    onSelectAll = viewModel::onSelectAllBlocks,
-                    onDone = viewModel::onClearBlockSelection,
-                    onToggleTodo = viewModel::onBatchToggleTodo,
-                    onFormat = { showBlockTypeSheet = true },
-                    onCopy = viewModel::onBatchCopy,
-                    onCut = viewModel::onBatchCut,
-                    onDelete = { confirmDeleteBlocks = true },
-                )
-                rangeSelection != null -> FormatPanel(
-                    state = state,
-                    selection = rangeSelection,
-                    palette = palette,
-                    onFlag = viewModel::onFormatFlag,
-                    onTextColor = viewModel::onTextColor,
-                    onHighlightColor = viewModel::onHighlightColor,
-                    onClose = viewModel::onDismissSelectionMenu,
-                )
-                else -> FloatingToolbar(
-                    palette = palette,
-                    onEdit = {
-                        val sel = state.selection
-                        val focused = state.focusedBlockId
-                        val candidate = state.blocks.firstOrNull { it.id == sel?.blockId }
-                            ?: state.blocks.firstOrNull { it.id == focused }
-                            ?: state.blocks.lastOrNull { it.type.isText }
-                        if (candidate != null) {
-                            if (candidate.type.isText) {
-                                viewModel.requestFocusBlock(candidate.id)
-                            } else {
-                                viewModel.onInsertBlockAfter(candidate.id)
-                            }
-                        } else {
-                            viewModel.onInsertBlockAfter(null)
+            val panelMode = when {
+                slash != null -> EditorBottomPanel.SLASH
+                state.isSelecting -> EditorBottomPanel.SELECTING
+                rangeSelection != null -> EditorBottomPanel.FORMAT
+                else -> EditorBottomPanel.TOOLBAR
+            }
+            var lastSlash by remember { mutableStateOf<SlashState?>(null) }
+            var lastRange by remember { mutableStateOf<BlockSelection?>(null) }
+            LaunchedEffect(slash) {
+                if (slash != null) lastSlash = slash
+            }
+            LaunchedEffect(rangeSelection) {
+                if (rangeSelection != null) lastRange = rangeSelection
+            }
+            AnimatedContent(
+                targetState = panelMode,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 })
+                        .togetherWith(fadeOut(tween(120)) + slideOutVertically(tween(150)) { -it / 6 })
+                },
+                label = "editorBottomPanel",
+            ) { mode ->
+                when (mode) {
+                    EditorBottomPanel.SLASH -> {
+                        val current = slash ?: lastSlash
+                        if (current != null) {
+                            SlashPanel(
+                                slash = current,
+                                palette = palette,
+                                onCommand = viewModel::onSlashCommand,
+                                onDismiss = viewModel::onDismissSlash,
+                            )
                         }
-                    },
-                    onInsert = { viewModel.onInsertMenuAtEnd() },
-                )
+                    }
+
+                    EditorBottomPanel.SELECTING -> BlockActionBar(
+                        selectedCount = state.selectedBlockIds.size,
+                        palette = palette,
+                        onSelectAll = viewModel::onSelectAllBlocks,
+                        onDone = viewModel::onClearBlockSelection,
+                        onToggleTodo = viewModel::onBatchToggleTodo,
+                        onFormat = { showBlockTypeSheet = true },
+                        onCopy = viewModel::onBatchCopy,
+                        onCut = viewModel::onBatchCut,
+                        onDelete = { confirmDeleteBlocks = true },
+                    )
+
+                    EditorBottomPanel.FORMAT -> {
+                        val current = rangeSelection ?: lastRange
+                        if (current != null) {
+                            FormatPanel(
+                                state = state,
+                                selection = current,
+                                palette = palette,
+                                onFlag = viewModel::onFormatFlag,
+                                onTextColor = viewModel::onTextColor,
+                                onHighlightColor = viewModel::onHighlightColor,
+                                onClose = viewModel::onDismissSelectionMenu,
+                            )
+                        }
+                    }
+
+                    EditorBottomPanel.TOOLBAR -> FloatingToolbar(
+                        palette = palette,
+                        onEdit = {
+                            val sel = state.selection
+                            val focused = state.focusedBlockId
+                            val candidate = state.blocks.firstOrNull { it.id == sel?.blockId }
+                                ?: state.blocks.firstOrNull { it.id == focused }
+                                ?: state.blocks.lastOrNull { it.type.isText }
+                            if (candidate != null) {
+                                if (candidate.type.isText) {
+                                    viewModel.requestFocusBlock(candidate.id)
+                                } else {
+                                    viewModel.onInsertBlockAfter(candidate.id)
+                                }
+                            } else {
+                                viewModel.onInsertBlockAfter(null)
+                            }
+                        },
+                        onInsert = { viewModel.onInsertMenuAtEnd() },
+                    )
+                }
             }
         }
     }
 
     if (showExportSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showExportSheet = false },
-            containerColor = palette.surface,
-            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        ) {
+        NotesSheet(onDismissRequest = { showExportSheet = false }) {
             ExportSheetContent(
                 palette = palette,
                 exporting = exporting,
@@ -479,11 +522,7 @@ fun EditorScreen(
     }
 
     if (showOutline) {
-        ModalBottomSheet(
-            onDismissRequest = { showOutline = false },
-            containerColor = palette.surface,
-            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        ) {
+        NotesSheet(onDismissRequest = { showOutline = false }) {
             OutlineContent(
                 items = state.outline,
                 palette = palette,
@@ -497,11 +536,7 @@ fun EditorScreen(
     }
 
     if (showBlockTypeSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showBlockTypeSheet = false },
-            containerColor = palette.surface,
-            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        ) {
+        NotesSheet(onDismissRequest = { showBlockTypeSheet = false }) {
             BlockTypeSheetContent(
                 palette = palette,
                 onPick = { type ->
@@ -646,7 +681,7 @@ private fun EditorTopBar(
             contentColor = palette.onAccent,
             modifier = Modifier
                 .clip(NotesShapes.Pill)
-                .clickable(enabled = !isClosing, onClick = onDone),
+                .pressable(enabled = !isClosing, scaleDown = 0.93f, onClick = onDone),
         ) {
             Text(
                 text = stringResource(R.string.editor_done),
@@ -670,7 +705,7 @@ private fun TopBarIconButton(
         modifier = Modifier
             .size(42.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .pressable(scaleDown = 0.88f, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -732,7 +767,7 @@ private fun EditorMetaRow(
             Row(
                 modifier = Modifier
                     .clip(NotesShapes.Pill)
-                    .clickable(onClick = onOpenOutline)
+                    .pressable(scaleDown = 0.94f, onClick = onOpenOutline)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -818,7 +853,7 @@ private fun AddTagChip(palette: NotesPalette, onClick: () -> Unit) {
     Surface(
         modifier = Modifier
             .clip(NotesShapes.Pill)
-            .clickable(onClick = onClick),
+            .pressable(scaleDown = 0.94f, onClick = onClick),
         shape = NotesShapes.Pill,
         color = Color.Transparent,
         border = BorderStroke(1.dp, palette.hairline),
@@ -854,7 +889,7 @@ private fun EditorLibraryChip(library: Library?, palette: NotesPalette, onClick:
     Surface(
         modifier = Modifier
             .clip(NotesShapes.Pill)
-            .clickable(onClick = onClick)
+            .pressable(scaleDown = 0.94f, onClick = onClick)
             .semantics { contentDescription = description },
         shape = NotesShapes.Pill,
         color = if (hasLibrary) palette.accentSoft else Color.Transparent,
@@ -903,6 +938,7 @@ private fun BlockRow(
     onRequestPickImage: (Long) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    val haptics = LocalHapticFeedback.current
     val focusRequester = remember(block.id) { FocusRequester() }
     var dragOffset by remember(block.id) { mutableFloatStateOf(0f) }
     var dragging by remember(block.id) { mutableStateOf(false) }
@@ -944,6 +980,7 @@ private fun BlockRow(
                             dragging = true
                             dragOffset = 0f
                             focusManager.clearFocus()
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         },
                         onDrag = { change, amount ->
                             change.consume()
@@ -1020,6 +1057,7 @@ private fun BlockRow(
                         val dx = change.position.x - down.position.x
                         val dy = change.position.y - down.position.y
                         if (dx > threshold && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             swipeSelect()
                             break
                         }
@@ -1650,6 +1688,9 @@ private fun TableActionButton(
 
 // ---- Bottom panels ----
 
+private enum class EditorBottomPanel { SLASH, SELECTING, FORMAT, TOOLBAR }
+
+
 @Composable
 private fun SlashPanel(
     slash: SlashState,
@@ -1660,7 +1701,7 @@ private fun SlashPanel(
     val dismissLabel = stringResource(R.string.slash_dismiss)
     Surface(
         color = palette.surfaceAlt,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = NotesShapes.Sheet,
     ) {
         Column(
             modifier = Modifier
@@ -1680,7 +1721,7 @@ private fun SlashPanel(
                     modifier = Modifier
                         .size(30.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onDismiss)
+                        .pressable(scaleDown = 0.88f, onClick = onDismiss)
                         .semantics { contentDescription = dismissLabel },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1751,7 +1792,7 @@ private fun SlashItem(
     Column(
         modifier = modifier
             .clip(NotesShapes.Control)
-            .clickable(onClick = onClick)
+            .pressable(scaleDown = 0.94f, onClick = onClick)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1830,7 +1871,7 @@ private fun BlockActionBar(
 ) {
     Surface(
         color = palette.surfaceAlt,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = NotesShapes.Sheet,
     ) {
         Column(
             modifier = Modifier
@@ -1889,7 +1930,7 @@ private fun BlockActionItem(
     Column(
         modifier = Modifier
             .clip(NotesShapes.Control)
-            .clickable(onClick = onClick)
+            .pressable(scaleDown = 0.92f, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1947,7 +1988,7 @@ private fun FormatPanel(
 
     Surface(
         color = palette.surfaceAlt,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = NotesShapes.Sheet,
     ) {
         Column(
             modifier = Modifier
@@ -1975,7 +2016,7 @@ private fun FormatPanel(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onClose)
+                        .pressable(scaleDown = 0.88f, onClick = onClose)
                         .semantics { contentDescription = closeLabel },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2049,7 +2090,7 @@ private fun FormatFlagButton(
             .size(38.dp)
             .clip(CircleShape)
             .background(if (selected) palette.accentSoft else palette.surface)
-            .clickable(onClick = onClick)
+            .pressable(scaleDown = 0.9f, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -2081,7 +2122,7 @@ private fun ColorDot(
             .size(30.dp)
             .clip(CircleShape)
             .border(BorderStroke(if (selected) 2.dp else 0.dp, if (selected) ringColor else Color.Transparent), CircleShape)
-            .clickable(onClick = onClick)
+            .pressable(scaleDown = 0.88f, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -2149,7 +2190,7 @@ private fun ToolbarAction(
     Row(
         modifier = Modifier
             .clip(NotesShapes.Pill)
-            .clickable(onClick = onClick)
+            .pressable(scaleDown = 0.93f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

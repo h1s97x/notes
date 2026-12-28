@@ -5,11 +5,19 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -120,62 +128,81 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
         viewModel.openHome()
     }
 
-    if (editor != null) {
-        EditorScreen(
-            state = editor,
-            availableTags = homeState.allTags,
-            libraries = homeState.libraries,
-            libraryCounts = homeState.libraryCounts,
-            gestureGuard = settings.gestureGuard,
-            autoSave = settings.autoSave,
-            imageStore = imageStore,
-            snackbarHostState = snackbarHostState,
-            viewModel = viewModel,
-        )
-    } else {
-        when (screen) {
-            AppScreen.HOME -> HomeScreen(
-                state = homeState,
-                snackbarHostState = snackbarHostState,
+    var lastEditor by remember { mutableStateOf<EditorUiState?>(null) }
+    LaunchedEffect(editor?.sessionId) {
+        if (editor != null) lastEditor = editor
+    }
+    val target: Any = editor?.sessionId ?: screen
+    AnimatedContent(
+        targetState = target,
+        transitionSpec = {
+            (fadeIn(tween(220)) + scaleIn(tween(240), initialScale = 0.985f))
+                .togetherWith(fadeOut(tween(150)))
+        },
+        label = "appScreen",
+    ) { key ->
+        val shownEditor = if (editor != null && editor.sessionId == key) {
+            editor
+        } else {
+            lastEditor?.takeIf { it.sessionId == key }
+        }
+        if (shownEditor != null) {
+            EditorScreen(
+                state = shownEditor,
+                availableTags = homeState.allTags,
+                libraries = homeState.libraries,
+                libraryCounts = homeState.libraryCounts,
+                gestureGuard = settings.gestureGuard,
+                autoSave = settings.autoSave,
                 imageStore = imageStore,
-                onQueryChange = viewModel::onQueryChange,
-                onTagSelected = viewModel::onTagSelected,
-                onLibrarySelected = viewModel::onLibrarySelected,
-                onSelectLibrary = viewModel::selectLibrary,
-                onSortSelected = viewModel::onSortSelected,
-                onTogglePinnedFilter = viewModel::onTogglePinnedFilter,
-                onClearFilters = viewModel::onClearFilters,
-                onLayoutToggle = viewModel::onLayoutToggle,
-                onOpenNote = viewModel::openNote,
-                onNewNote = viewModel::openNewNote,
-                onTogglePin = viewModel::toggleNotePinned,
-                onMoveToTrash = viewModel::moveNoteToTrash,
-                onOpenTrash = viewModel::openTrash,
-                onOpenSettings = viewModel::openSettings,
-                onExportBackup = onExportBackup,
-                onImportBackup = onImportBackup,
-                onCreateLibrary = viewModel::createLibrary,
-                onRenameLibrary = viewModel::renameLibrary,
-                onDeleteLibrary = viewModel::deleteLibrary,
-                onMoveNoteToLibrary = viewModel::moveNoteToLibrary,
-                onMoveNoteToNewLibrary = viewModel::moveNoteToNewLibrary,
-            )
-            AppScreen.TRASH -> TrashScreen(
-                notes = trashState,
                 snackbarHostState = snackbarHostState,
-                onBack = viewModel::openHome,
-                onRestore = viewModel::restoreNote,
-                onPurge = viewModel::purgeNote,
-                onEmptyTrash = viewModel::emptyTrash,
+                viewModel = viewModel,
             )
-            AppScreen.SETTINGS -> SettingsScreen(
-                settings = settings,
-                onBack = viewModel::openHome,
-                onThemeMode = viewModel::setThemeMode,
-                onFontSize = viewModel::setFontSize,
-                onGestureGuard = viewModel::setGestureGuard,
-                onAutoSave = viewModel::setAutoSave,
-            )
+        } else {
+            when (key as? AppScreen) {
+                AppScreen.TRASH -> TrashScreen(
+                    notes = trashState,
+                    snackbarHostState = snackbarHostState,
+                    onBack = viewModel::openHome,
+                    onRestore = viewModel::restoreNote,
+                    onPurge = viewModel::purgeNote,
+                    onEmptyTrash = viewModel::emptyTrash,
+                )
+                AppScreen.SETTINGS -> SettingsScreen(
+                    settings = settings,
+                    onBack = viewModel::openHome,
+                    onThemeMode = viewModel::setThemeMode,
+                    onFontSize = viewModel::setFontSize,
+                    onGestureGuard = viewModel::setGestureGuard,
+                    onAutoSave = viewModel::setAutoSave,
+                )
+                else -> HomeScreen(
+                    state = homeState,
+                    snackbarHostState = snackbarHostState,
+                    imageStore = imageStore,
+                    onQueryChange = viewModel::onQueryChange,
+                    onTagSelected = viewModel::onTagSelected,
+                    onLibrarySelected = viewModel::onLibrarySelected,
+                    onSelectLibrary = viewModel::selectLibrary,
+                    onSortSelected = viewModel::onSortSelected,
+                    onTogglePinnedFilter = viewModel::onTogglePinnedFilter,
+                    onClearFilters = viewModel::onClearFilters,
+                    onLayoutToggle = viewModel::onLayoutToggle,
+                    onOpenNote = viewModel::openNote,
+                    onNewNote = viewModel::openNewNote,
+                    onTogglePin = viewModel::toggleNotePinned,
+                    onMoveToTrash = viewModel::moveNoteToTrash,
+                    onOpenTrash = viewModel::openTrash,
+                    onOpenSettings = viewModel::openSettings,
+                    onExportBackup = onExportBackup,
+                    onImportBackup = onImportBackup,
+                    onCreateLibrary = viewModel::createLibrary,
+                    onRenameLibrary = viewModel::renameLibrary,
+                    onDeleteLibrary = viewModel::deleteLibrary,
+                    onMoveNoteToLibrary = viewModel::moveNoteToLibrary,
+                    onMoveNoteToNewLibrary = viewModel::moveNoteToNewLibrary,
+                )
+            }
         }
     }
 }

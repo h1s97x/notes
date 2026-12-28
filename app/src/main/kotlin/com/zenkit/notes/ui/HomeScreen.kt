@@ -32,11 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,10 +82,13 @@ import com.zenkit.notes.ui.components.FilterPill
 import com.zenkit.notes.ui.components.LibraryNameDialog
 import com.zenkit.notes.ui.components.LibraryPickerDialog
 import com.zenkit.notes.ui.components.NotesLoading
+import com.zenkit.notes.ui.components.NotesSheet
+import com.zenkit.notes.ui.components.NotesSnackbarHost
 import com.zenkit.notes.ui.components.PopupMenuItem
 import com.zenkit.notes.ui.components.PopupMenuSurface
 import com.zenkit.notes.ui.components.TagPill
 import com.zenkit.notes.ui.components.noteTimeText
+import com.zenkit.notes.ui.components.pressable
 import com.zenkit.notes.ui.theme.LocalNotesPalette
 import com.zenkit.notes.ui.theme.NotesPalette
 import com.zenkit.notes.ui.theme.NotesShapes
@@ -97,7 +97,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: HomeUiState,
@@ -209,7 +208,7 @@ fun HomeScreen(
                 onClearFilters = onClearFilters,
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { NotesSnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
             NewNoteFab(
                 label = stringResource(
@@ -280,6 +279,7 @@ fun HomeScreen(
                         val libraryName = note.libraryId?.let { librariesById[it]?.name }
                         if (gridLayout) {
                             GridNoteCard(
+                                modifier = Modifier.animateItem(),
                                 note = note,
                                 libraryName = libraryName,
                                 palette = palette,
@@ -294,6 +294,7 @@ fun HomeScreen(
                             )
                         } else {
                             ListNoteCard(
+                                modifier = Modifier.animateItem(),
                                 note = note,
                                 libraryName = libraryName,
                                 palette = palette,
@@ -568,7 +569,7 @@ private fun LibraryStrip(
         Surface(
             modifier = Modifier
                 .clip(ZenKitShapes.Pill)
-                .clickable(onClick = onManageLibraries)
+                .pressable(scaleDown = 0.94f, onClick = onManageLibraries)
                 .semantics { contentDescription = manageDescription },
             shape = ZenKitShapes.Pill,
             color = Color.Transparent,
@@ -610,7 +611,7 @@ private fun HeaderIconButton(
         modifier = Modifier
             .size(42.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .pressable(scaleDown = 0.88f, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -840,7 +841,7 @@ private fun NewNoteFab(label: String, palette: NotesPalette, onClick: () -> Unit
         shadowElevation = 8.dp,
         modifier = Modifier
             .clip(ZenKitShapes.Pill)
-            .clickable(onClick = onClick),
+            .pressable(scaleDown = 0.95f, onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
@@ -984,6 +985,7 @@ private fun LibraryBadge(
 
 @Composable
 private fun ListNoteCard(
+    modifier: Modifier = Modifier,
     note: Note,
     libraryName: String?,
     palette: NotesPalette,
@@ -1000,10 +1002,10 @@ private fun ListNoteCard(
     val preview = NoteText.preview(note.title, note.blocks)
     val openLabel = stringResource(R.string.note_open, title)
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(NotesShapes.Panel)
-            .clickable(onClick = onOpen)
+            .pressable(scaleDown = 0.98f, onClick = onOpen)
             .semantics { contentDescription = openLabel },
         shape = NotesShapes.Panel,
         color = palette.surface,
@@ -1078,6 +1080,7 @@ private fun ListNoteCard(
 
 @Composable
 private fun GridNoteCard(
+    modifier: Modifier = Modifier,
     note: Note,
     libraryName: String?,
     palette: NotesPalette,
@@ -1096,10 +1099,10 @@ private fun GridNoteCard(
     val thumbName = remember(note.blocks) { Blocks.firstImage(note.blocks) }
     val openLabel = stringResource(R.string.note_open, title)
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(NotesShapes.Panel)
-            .clickable(onClick = onOpen)
+            .pressable(scaleDown = 0.98f, onClick = onOpen)
             .semantics { contentDescription = openLabel },
         shape = NotesShapes.Panel,
         color = palette.surface,
@@ -1219,7 +1222,7 @@ private fun NoteThumbnail(name: String, imageStore: ImageStore, palette: NotesPa
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterSheet(
     state: HomeUiState,
@@ -1231,11 +1234,7 @@ private fun FilterSheet(
     onClearFilters: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-    ) {
+    NotesSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1347,8 +1346,7 @@ private fun FilterSheet(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(ZenKitShapes.Pill)
-                    .clickable(onClick = onDismiss),
+                    .pressable(scaleDown = 0.97f, onClick = onDismiss),
                 shape = ZenKitShapes.Pill,
                 color = palette.accent,
                 contentColor = palette.onAccent,
@@ -1365,7 +1363,6 @@ private fun FilterSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibrarySheet(
     libraries: List<Library>,
@@ -1382,11 +1379,7 @@ private fun LibrarySheet(
     val renameLabel = stringResource(R.string.library_rename_action, "%s")
     val libraryDeleteLabel = stringResource(R.string.library_delete_action, "%s")
     val enterLabel = stringResource(R.string.library_enter, "%s")
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-    ) {
+    NotesSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

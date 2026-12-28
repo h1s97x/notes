@@ -54,7 +54,7 @@
     <string name="library_empty_title">「%1$s」里还没有便签</string>
     <string name="library_empty_desc">点下方按钮新建，便签会直接放进这个笔记库</string>
     <string name="library_empty_action">在此新建便签</string>
-    <string name="new_note_in_library">在笔记库新建</string>
+    <string name="new_note_in_library">在此新建便签</string>
     <string name="note_move_library">移动到笔记库</string>
     <string name="note_remove_library">移出笔记库</string>
     <string name="library_moved_snackbar">已移动到「%1$s」</string>
@@ -145,6 +145,7 @@
     <string name="editor_library_dialog_title">所属笔记库</string>
     <string name="editor_library_none">不放入笔记库</string>
     <string name="editor_library_chip">笔记库</string>
+    <string name="editor_library_add">加入笔记库</string>
 
     <string name="delete_dialog_title">移入回收站？</string>
     <string name="delete_dialog_message">便签会移入回收站，可以随时恢复。</string>

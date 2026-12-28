@@ -884,9 +884,10 @@ private fun AddTagChip(palette: NotesPalette, onClick: () -> Unit) {
 @Composable
 private fun EditorLibraryChip(library: Library?, palette: NotesPalette, onClick: () -> Unit) {
     val hasLibrary = library != null
-    val label = library?.name ?: stringResource(R.string.editor_library_chip)
+    val addLabel = stringResource(R.string.editor_library_add)
+    val label = library?.name ?: addLabel
     val chipLabel = stringResource(R.string.editor_library_chip)
-    val description = if (library != null) "$chipLabel：${library.name}" else chipLabel
+    val description = if (library != null) "$chipLabel：${library.name}" else addLabel
     val fg = if (hasLibrary) palette.onAccentSoft else palette.muted
     Surface(
         modifier = Modifier

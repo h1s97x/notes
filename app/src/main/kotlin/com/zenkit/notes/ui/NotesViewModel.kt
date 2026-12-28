@@ -1,15 +1,31 @@
 package com.zenkit.notes.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.zenkit.notes.data.ImageStore
 import com.zenkit.notes.data.NotesStore
+import com.zenkit.notes.data.SettingsStore
+import com.zenkit.notes.domain.Block
+import com.zenkit.notes.domain.BlockEditResult
+import com.zenkit.notes.domain.BlockOps
+import com.zenkit.notes.domain.BlockType
+import com.zenkit.notes.domain.FontSizeOption
+import com.zenkit.notes.domain.InlineFormat
+import com.zenkit.notes.domain.InlineRange
+import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteDraftPolicy
 import com.zenkit.notes.domain.NoteSearch
+import com.zenkit.notes.domain.NotesSettings
+import com.zenkit.notes.domain.SlashCommand
+import com.zenkit.notes.domain.SlashCommands
 import com.zenkit.notes.domain.TagParser
+import com.zenkit.notes.domain.ThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,27 +40,65 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.Locale
+
+enum class AppScreen { HOME, TRASH, SETTINGS }
+
+enum class HomeLayout { LIST, GRID }
+
+enum class InlineFlag { BOLD, ITALIC, UNDERLINE, STRIKE }
 
 data class HomeUiState(
     val notes: List<Note> = emptyList(),
     val visibleNotes: List<Note> = emptyList(),
     val allTags: List<String> = emptyList(),
+    val libraries: List<Library> = emptyList(),
+    val trashCount: Int = 0,
     val query: String = "",
     val selectedTag: String? = null,
+    val selectedLibraryId: Long? = null,
+    val onlyPinned: Boolean = false,
+    val layout: HomeLayout = HomeLayout.LIST,
     val isLoading: Boolean = true,
 ) {
-    val isFiltering: Boolean get() = query.isNotBlank() || selectedTag != null
-    val pinnedCount: Int get() = notes.count { it.pinned }
+    val isFiltering: Boolean
+        get() = query.isNotBlank() || selectedTag != null || selectedLibraryId != null || onlyPinned
+    val filterCount: Int
+        get() = (if (selectedTag != null) 1 else 0) + (if (selectedLibraryId != null) 1 else 0) + (if (onlyPinned) 1 else 0)
+    val selectedLibrary: Library?
+        get() = libraries.firstOrNull { it.id == selectedLibraryId }
 }
+
+data class BlockSelection(
+    val blockId: Long,
+    val start: Int,
+    val end: Int,
+) {
+    val isRange: Boolean get() = end > start
+}
+
+data class FocusRequest(
+    val blockId: Long,
+    val cursor: Int,
+    val nonce: Long,
+)
+
+data class SlashState(
+    val blockId: Long,
+    val triggerIndex: Int,
+    val recent: List<SlashCommand>,
+    val rest: List<SlashCommand>,
+)
 
 data class EditorUiState(
     val sessionId: Long = 0L,
     val noteId: Long? = null,
     val title: String = "",
-    val content: String = "",
+    val blocks: List<Block> = emptyList(),
     val tagsInput: String = "",
     val pinned: Boolean = false,
+    val libraryId: Long? = null,
     val createdAt: Long? = null,
     val updatedAt: Long? = null,
     val savedAt: Long? = null,
@@ -53,46 +107,94 @@ data class EditorUiState(
     val hasUnsavedChanges: Boolean = false,
     val isLoading: Boolean = false,
     val isClosing: Boolean = false,
+    val focusedBlockId: Long? = null,
+    val selection: BlockSelection? = null,
+    val selectedBlockIds: Set<Long> = emptySet(),
+    val slash: SlashState? = null,
+    val focusRequest: FocusRequest? = null,
+    val undoCount: Int = 0,
+    val redoCount: Int = 0,
 ) {
     val tags: List<String> get() = TagParser.parse(tagsInput)
     val isNew: Boolean get() = noteId == null
-    val isBlankDraft: Boolean get() = NoteDraftPolicy.isBlankDraft(title, content, tags)
+    val isBlankDraft: Boolean get() = NoteDraftPolicy.isBlankDraft(title, blocks, tags)
+    val stats get() = com.zenkit.notes.domain.Blocks.stats(title, blocks)
+    val outline get() = com.zenkit.notes.domain.Blocks.outline(blocks)
+    val isSelecting: Boolean get() = selectedBlockIds.isNotEmpty()
+    val canUndo: Boolean get() = undoCount > 0
+    val canRedo: Boolean get() = redoCount > 0
+    val rangeSelection: BlockSelection?
+        get() = selection?.takeIf { it.isRange && slash == null && !isSelecting }
+    val selectedTextBlock: Block?
+        get() = rangeSelection?.let { sel -> blocks.firstOrNull { it.id == sel.blockId } }
 }
 
-enum class NotesEvent {
-    NOTE_DELETED,
+sealed interface NotesEvent {
+    data object NoteTrashed : NotesEvent
+    data object NoteRestored : NotesEvent
+    data object NotePurged : NotesEvent
+    data object TrashEmptied : NotesEvent
+    data class Clipboard(val text: String) : NotesEvent
+    data class PickImages(val blockId: Long) : NotesEvent
+    data object ImageAddFailed : NotesEvent
+    data object LibrarySaved : NotesEvent
+    data object LibraryDeleted : NotesEvent
+    data class BackupExported(val noteCount: Int) : NotesEvent
+    data class BackupImported(val notes: Int, val libraries: Int, val skipped: Int) : NotesEvent
+    data object BackupImportFailed : NotesEvent
+    data object ExportFailed : NotesEvent
+    data object ExportDone : NotesEvent
 }
 
 class NotesViewModel(
     private val store: NotesStore,
+    private val settingsStore: SettingsStore,
+    private val imageStore: ImageStore,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
-    private val query = MutableStateFlow("")
-    private val selectedTag = MutableStateFlow<String?>(null)
-
-    private val allNotes: StateFlow<List<Note>?> = store.notes.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = null,
+    private data class DraftSnapshot(
+        val title: String,
+        val blocks: List<Block>,
+        val tagsInput: String,
+        val pinned: Boolean,
+        val libraryId: Long?,
     )
 
-    val homeState: StateFlow<HomeUiState> = combine(allNotes, query, selectedTag) { notes, currentQuery, tag ->
-        val loaded = notes.orEmpty()
-        val tags = loaded
+    private val query = MutableStateFlow("")
+    private val selectedTag = MutableStateFlow<String?>(null)
+    private val selectedLibraryId = MutableStateFlow<Long?>(null)
+    private val onlyPinned = MutableStateFlow(false)
+    private val layout = MutableStateFlow(HomeLayout.LIST)
+
+    private val filterFlow = combine(selectedTag, selectedLibraryId, onlyPinned, layout) { tag, library, pinned, layoutMode ->
+        FilterValues(tag, library, pinned, layoutMode)
+    }
+
+    val homeState: StateFlow<HomeUiState> = combine(
+        store.notes,
+        store.trash,
+        store.libraries,
+        combine(query, filterFlow) { q, f -> q to f },
+    ) { notes, trash, libraries, (currentQuery, f) ->
+        val tags = notes
             .flatMap { it.tags }
             .distinctBy { it.lowercase(Locale.ROOT) }
             .sortedBy { it.lowercase(Locale.ROOT) }
-        val effectiveTag = tag?.takeIf { selected ->
-            tags.any { it.equals(selected, ignoreCase = true) }
-        }
+        val effectiveTag = f.tag?.takeIf { selected -> tags.any { it.equals(selected, ignoreCase = true) } }
+        val effectiveLibrary = f.libraryId?.takeIf { id -> libraries.any { it.id == id } }
         HomeUiState(
-            notes = loaded,
-            visibleNotes = NoteSearch.filter(loaded, currentQuery, effectiveTag),
+            notes = notes,
+            visibleNotes = NoteSearch.filter(notes, currentQuery, effectiveTag, effectiveLibrary, f.onlyPinned),
             allTags = tags,
+            libraries = libraries,
+            trashCount = trash.size,
             query = currentQuery,
             selectedTag = effectiveTag,
-            isLoading = notes == null,
+            selectedLibraryId = effectiveLibrary,
+            onlyPinned = f.onlyPinned,
+            layout = f.layout,
+            isLoading = false,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -100,26 +202,54 @@ class NotesViewModel(
         initialValue = HomeUiState(),
     )
 
+    val trashState: StateFlow<List<Note>> = store.trash.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val settings: StateFlow<NotesSettings> = settingsStore.settings
+    val recentSlash: StateFlow<List<String>> = settingsStore.recentSlash
+
+    private val _screen = MutableStateFlow(AppScreen.HOME)
+    val screen: StateFlow<AppScreen> = _screen.asStateFlow()
+
     private val _editorState = MutableStateFlow<EditorUiState?>(null)
     val editorState: StateFlow<EditorUiState?> = _editorState.asStateFlow()
 
-    private val _events = MutableSharedFlow<NotesEvent>(extraBufferCapacity = 4)
+    private val _events = MutableSharedFlow<NotesEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<NotesEvent> = _events.asSharedFlow()
 
     private var sessionCounter = 0L
+    private var focusNonce = 0L
     private var debounceJob: Job? = null
     private var saveJob: Job? = null
     private val persistMutex = Mutex()
 
-    init {
-        viewModelScope.launch {
-            allNotes.collect { notes ->
-                val selected = selectedTag.value ?: return@collect
-                if (notes != null && notes.none { note -> note.tags.any { it.equals(selected, ignoreCase = true) } }) {
-                    selectedTag.value = null
-                }
-            }
-        }
+    private val undoStack = ArrayDeque<DraftSnapshot>()
+    private val redoStack = ArrayDeque<DraftSnapshot>()
+    private var lastEditBlockId: Long? = null
+    private var lastEditTime = 0L
+
+    private data class FilterValues(
+        val tag: String?,
+        val libraryId: Long?,
+        val onlyPinned: Boolean,
+        val layout: HomeLayout,
+    )
+
+    // ---- Navigation & home filters ----
+
+    fun openHome() {
+        _screen.value = AppScreen.HOME
+    }
+
+    fun openTrash() {
+        _screen.value = AppScreen.TRASH
+    }
+
+    fun openSettings() {
+        _screen.value = AppScreen.SETTINGS
     }
 
     fun onQueryChange(value: String) {
@@ -134,10 +264,134 @@ class NotesViewModel(
         }
     }
 
+    fun onLibrarySelected(libraryId: Long?) {
+        selectedLibraryId.value = when {
+            libraryId == null -> null
+            libraryId == selectedLibraryId.value -> null
+            else -> libraryId
+        }
+    }
+
+    fun onTogglePinnedFilter() {
+        onlyPinned.value = !onlyPinned.value
+    }
+
+    fun onClearFilters() {
+        query.value = ""
+        selectedTag.value = null
+        selectedLibraryId.value = null
+        onlyPinned.value = false
+    }
+
+    fun onLayoutToggle() {
+        layout.value = if (layout.value == HomeLayout.LIST) HomeLayout.GRID else HomeLayout.LIST
+    }
+
+    // ---- Settings ----
+
+    fun setThemeMode(mode: ThemeMode) = settingsStore.setThemeMode(mode)
+
+    fun setFontSize(option: FontSizeOption) = settingsStore.setFontSize(option)
+
+    fun setGestureGuard(enabled: Boolean) = settingsStore.setGestureGuard(enabled)
+
+    fun setAutoSave(enabled: Boolean) = settingsStore.setAutoSave(enabled)
+
+    // ---- Note actions outside editor ----
+
+    fun toggleNotePinned(note: Note) {
+        viewModelScope.launch {
+            persistMutex.withLock {
+                runCatching { store.save(note.copy(pinned = !note.pinned, updatedAt = clock())) }
+            }
+        }
+    }
+
+    fun moveNoteToTrash(note: Note) {
+        viewModelScope.launch {
+            persistMutex.withLock {
+                if (runCatching { store.moveToTrash(note.id, clock()) }.isSuccess) {
+                    _events.tryEmit(NotesEvent.NoteTrashed)
+                }
+            }
+        }
+    }
+
+    fun restoreNote(note: Note) {
+        viewModelScope.launch {
+            persistMutex.withLock {
+                if (runCatching { store.restore(note.id) }.isSuccess) {
+                    _events.tryEmit(NotesEvent.NoteRestored)
+                }
+            }
+        }
+    }
+
+    fun purgeNote(note: Note) {
+        viewModelScope.launch {
+            persistMutex.withLock {
+                if (runCatching { store.delete(note.id) }.isSuccess) {
+                    cleanupImages(listOf(note))
+                    _events.tryEmit(NotesEvent.NotePurged)
+                }
+            }
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            val removed = runCatching { store.allNotes().filter { it.isTrashed } }.getOrDefault(emptyList())
+            persistMutex.withLock {
+                if (runCatching { store.emptyTrash() }.isSuccess) {
+                    cleanupImages(removed)
+                    _events.tryEmit(NotesEvent.TrashEmptied)
+                }
+            }
+        }
+    }
+
+    fun createLibrary(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                if (runCatching { store.saveLibrary(clean) }.isSuccess) {
+                    _events.tryEmit(NotesEvent.LibrarySaved)
+                }
+            }
+        }
+    }
+
+    fun deleteLibrary(id: Long) {
+        viewModelScope.launch {
+            persistMutex.withLock {
+                if (runCatching { store.deleteLibrary(id) }.isSuccess) {
+                    if (selectedLibraryId.value == id) selectedLibraryId.value = null
+                    _events.tryEmit(NotesEvent.LibraryDeleted)
+                }
+            }
+        }
+    }
+
+    private suspend fun cleanupImages(removed: List<Note>) {
+        val candidates = removed.flatMap { BlockOps.referencedImages(it.blocks) }.toSet()
+        if (candidates.isEmpty()) return
+        val stillUsed = runCatching { store.allNotes() }.getOrDefault(emptyList())
+            .flatMap { BlockOps.referencedImages(it.blocks) }
+            .toSet()
+        withContext(Dispatchers.IO) {
+            candidates.filterNot { it in stillUsed }.forEach { imageStore.delete(it) }
+        }
+    }
+
+    // ---- Editor lifecycle ----
+
     fun openNewNote() {
         if (_editorState.value != null) return
+        resetHistory()
         _editorState.value = EditorUiState(
             sessionId = ++sessionCounter,
+            blocks = listOf(Block(id = 1L)),
             isLoading = false,
         )
     }
@@ -145,6 +399,7 @@ class NotesViewModel(
     fun openNote(id: Long) {
         if (_editorState.value != null) return
         val session = ++sessionCounter
+        resetHistory()
         _editorState.value = EditorUiState(sessionId = session, isLoading = true)
         viewModelScope.launch {
             val note = runCatching { store.findById(id) }.getOrNull()
@@ -154,33 +409,33 @@ class NotesViewModel(
         }
     }
 
-    fun onTitleChange(value: String) = editDraft {
+    fun onTitleChange(value: String) = mutateEditor(coalesce = true, coalesceKey = COALESCE_TITLE) {
         it.copy(title = NoteDraftPolicy.limitTitle(value))
     }
 
-    fun onContentChange(value: String) = editDraft {
-        it.copy(content = NoteDraftPolicy.limitContent(value))
-    }
-
-    fun onTagsInputChange(value: String) = editDraft {
+    fun onTagsInputChange(value: String) = mutateEditor(record = false) {
         it.copy(tagsInput = value.take(200))
     }
 
-    fun onAddTag(tag: String) = editDraft {
+    fun onAddTag(tag: String) = mutateEditor {
         it.copy(tagsInput = TagParser.append(it.tagsInput, tag).take(200))
     }
 
-    fun onRemoveTag(tag: String) = editDraft {
+    fun onRemoveTag(tag: String) = mutateEditor {
         it.copy(tagsInput = TagParser.remove(it.tagsInput, tag))
     }
 
-    fun togglePinned() = editDraft {
+    fun togglePinned() = mutateEditor {
         it.copy(pinned = !it.pinned)
+    }
+
+    fun setEditorLibrary(libraryId: Long?) = mutateEditor {
+        it.copy(libraryId = libraryId)
     }
 
     fun saveNow() {
         val current = _editorState.value ?: return
-        if (current.isLoading) return
+        if (current.isLoading || current.isClosing) return
         debounceJob?.cancel()
         requestSave()
     }
@@ -195,6 +450,7 @@ class NotesViewModel(
         }
         if (!current.hasUnsavedChanges || (current.isNew && current.isBlankDraft)) {
             _editorState.value = null
+            resetHistory()
             return
         }
         _editorState.value = current.copy(isClosing = true)
@@ -203,6 +459,7 @@ class NotesViewModel(
                 awaitSavesClean()
             } finally {
                 _editorState.value = null
+                resetHistory()
             }
         }
     }
@@ -221,47 +478,579 @@ class NotesViewModel(
             persistMutex.withLock {
                 val id = _editorState.value?.noteId
                 _editorState.value = null
-                if (id != null && runCatching { store.delete(id) }.isSuccess) {
-                    _events.tryEmit(NotesEvent.NOTE_DELETED)
+                resetHistory()
+                if (id != null && runCatching { store.moveToTrash(id, clock()) }.isSuccess) {
+                    _events.tryEmit(NotesEvent.NoteTrashed)
                 }
             }
         }
     }
 
-    fun toggleNotePinned(note: Note) {
+    // ---- Undo / redo ----
+
+    fun undo() {
+        val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
+        val snapshot = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(current.toSnapshot())
+        applySnapshot(current, snapshot)
+    }
+
+    fun redo() {
+        val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
+        val snapshot = redoStack.removeLastOrNull() ?: return
+        undoStack.addLast(current.toSnapshot())
+        applySnapshot(current, snapshot)
+    }
+
+    private fun applySnapshot(current: EditorUiState, snapshot: DraftSnapshot) {
+        val next = current.copy(
+            title = snapshot.title,
+            blocks = snapshot.blocks.ifEmpty { listOf(Block(id = 1L)) },
+            tagsInput = snapshot.tagsInput,
+            pinned = snapshot.pinned,
+            libraryId = snapshot.libraryId,
+            revision = current.revision + 1,
+            hasUnsavedChanges = true,
+            focusedBlockId = null,
+            selection = null,
+            selectedBlockIds = emptySet(),
+            slash = null,
+            focusRequest = null,
+            undoCount = undoStack.size,
+            redoCount = redoStack.size,
+        )
+        lastEditBlockId = null
+        _editorState.value = next
+        scheduleAutosave()
+    }
+
+    // ---- Inline text editing ----
+
+    fun onBlockSelectionChange(blockId: Long, start: Int, end: Int) {
+        val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
+        val selection = BlockSelection(blockId, start.coerceAtLeast(0), end.coerceAtLeast(0))
+        val sameSelection = current.selection == selection
+        if (sameSelection && current.focusedBlockId == blockId) return
+        _editorState.value = current.copy(selection = selection, focusedBlockId = blockId)
+    }
+
+    fun onBlockFocused(blockId: Long) {
+        val current = _editorState.value ?: return
+        if (current.focusedBlockId == blockId) return
+        _editorState.value = current.copy(focusedBlockId = blockId)
+    }
+
+    fun onBlockTextChange(blockId: Long, newText: String, cursor: Int) {
+        val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
+        val block = current.blocks.firstOrNull { it.id == blockId } ?: return
+        val old = block.text
+        if (newText == old) {
+            onBlockSelectionChange(blockId, cursor, cursor)
+            return
+        }
+        val safeCursor = cursor.coerceIn(0, newText.length)
+
+        // Detect a newly typed "/" in a regular text block to open the insert menu.
+        val typedSlash = block.type.isText && block.type != BlockType.CODE &&
+            newText.length == old.length + 1 &&
+            safeCursor in 1..newText.length &&
+            newText[safeCursor - 1] == '/' &&
+            newText.removeRange(safeCursor - 1, safeCursor) == old
+        if (typedSlash) {
+            val (recent, rest) = SlashCommands.menu(settingsStore.recentSlash.value)
+            mutateEditor(blockId = blockId, coalesce = true) { state ->
+                state.copy(
+                    blocks = BlockOps.updateText(state.blocks, blockId, newText, safeCursor - 1, safeCursor),
+                    selection = BlockSelection(blockId, safeCursor, safeCursor),
+                    focusedBlockId = blockId,
+                    slash = SlashState(blockId, safeCursor - 1, recent, rest),
+                    selectedBlockIds = emptySet(),
+                )
+            }
+            return
+        }
+
+        if (newText.contains('\n') && block.type != BlockType.CODE) {
+            val result: BlockEditResult = BlockOps.splitOnNewlines(current.blocks, blockId, newText, safeCursor)
+            val focusId = result.focusBlockId ?: blockId
+            mutateEditor(blockId = blockId) { state ->
+                state.copy(
+                    blocks = result.blocks,
+                    focusRequest = FocusRequest(focusId, result.cursor, ++focusNonce),
+                    focusedBlockId = focusId,
+                    selection = BlockSelection(focusId, result.cursor, result.cursor),
+                    slash = null,
+                    selectedBlockIds = emptySet(),
+                )
+            }
+            return
+        }
+
+        mutateEditor(blockId = blockId, coalesce = true) { state ->
+            val slash = state.slash?.takeIf { it.blockId == blockId && it.triggerIndex < newText.length && newText[it.triggerIndex] == '/' }
+            state.copy(
+                blocks = BlockOps.updateText(state.blocks, blockId, newText, safeCursor, safeCursor),
+                selection = BlockSelection(blockId, safeCursor, safeCursor),
+                focusedBlockId = blockId,
+                slash = slash,
+                selectedBlockIds = emptySet(),
+            )
+        }
+    }
+
+    // ---- Inline formatting ----
+
+    private fun toggleFlag(block: Block, start: Int, end: Int, flag: InlineFlag): List<InlineRange> {
+        val text = block.text
+        val ranges = block.ranges
+        return when (flag) {
+            InlineFlag.BOLD -> InlineFormat.toggleFlag(text, ranges, start, end, { it.bold }, { r, on -> r.copy(bold = on) })
+            InlineFlag.ITALIC -> InlineFormat.toggleFlag(text, ranges, start, end, { it.italic }, { r, on -> r.copy(italic = on) })
+            InlineFlag.UNDERLINE -> InlineFormat.toggleFlag(text, ranges, start, end, { it.underline }, { r, on -> r.copy(underline = on) })
+            InlineFlag.STRIKE -> InlineFormat.toggleFlag(text, ranges, start, end, { it.strike }, { r, on -> r.copy(strike = on) })
+        }
+    }
+
+    fun onFormatFlag(flag: InlineFlag) {
+        val current = _editorState.value ?: return
+        val selection = current.selection ?: return
+        if (!selection.isRange) return
+        val block = current.blocks.firstOrNull { it.id == selection.blockId } ?: return
+        if (!block.type.isText || block.type == BlockType.CODE) return
+        val start = selection.start.coerceIn(0, block.text.length)
+        val end = selection.end.coerceIn(0, block.text.length)
+        if (end <= start) return
+        val ranges = toggleFlag(block, start, end, flag)
+        mutateEditor {
+            it.copy(blocks = BlockOps.setRanges(it.blocks, selection.blockId, ranges))
+        }
+    }
+
+    fun onTextColor(colorIndex: Int) {
+        val current = _editorState.value ?: return
+        val selection = current.selection ?: return
+        if (!selection.isRange) return
+        val block = current.blocks.firstOrNull { it.id == selection.blockId } ?: return
+        if (!block.type.isText || block.type == BlockType.CODE) return
+        val start = selection.start.coerceIn(0, block.text.length)
+        val end = selection.end.coerceIn(0, block.text.length)
+        if (end <= start) return
+        val ranges = InlineFormat.setColor(block.text, block.ranges, start, end, colorIndex)
+        mutateEditor {
+            it.copy(blocks = BlockOps.setRanges(it.blocks, selection.blockId, ranges))
+        }
+    }
+
+    fun onHighlightColor(colorIndex: Int) {
+        val current = _editorState.value ?: return
+        val selection = current.selection ?: return
+        if (!selection.isRange) return
+        val block = current.blocks.firstOrNull { it.id == selection.blockId } ?: return
+        if (!block.type.isText || block.type == BlockType.CODE) return
+        val start = selection.start.coerceIn(0, block.text.length)
+        val end = selection.end.coerceIn(0, block.text.length)
+        if (end <= start) return
+        val ranges = InlineFormat.setHighlight(block.text, block.ranges, start, end, colorIndex)
+        mutateEditor {
+            it.copy(blocks = BlockOps.setRanges(it.blocks, selection.blockId, ranges))
+        }
+    }
+
+    fun onDismissSelectionMenu() {
+        val current = _editorState.value ?: return
+        if (current.isSelecting) return
+        if (current.selection == null) return
+        _editorState.value = current.copy(selection = null)
+    }
+
+    // ---- Slash menu ----
+
+    fun onDismissSlash() {
+        val current = _editorState.value ?: return
+        if (current.slash == null) return
+        _editorState.value = current.copy(slash = null)
+    }
+
+    fun onSlashCommand(command: SlashCommand) {
+        val current = _editorState.value ?: return
+        val slash = current.slash ?: return
+        settingsStore.recordSlash(command)
+        val block = current.blocks.firstOrNull { it.id == slash.blockId } ?: run {
+            _editorState.value = current.copy(slash = null)
+            return
+        }
+        val textAfter = if (slash.triggerIndex in block.text.indices && block.text[slash.triggerIndex] == '/') {
+            block.text.removeRange(slash.triggerIndex, slash.triggerIndex + 1)
+        } else {
+            block.text
+        }
+        var blocks = BlockOps.updateText(current.blocks, block.id, textAfter, slash.triggerIndex, slash.triggerIndex)
+        val updated = blocks.first { it.id == block.id }
+        val blank = updated.text.isBlank()
+        val target = command.targetType
+        var focusBlockId: Long? = null
+        var focusCursor = 0
+        var pickImageBlockId: Long? = null
+
+        when {
+            target == BlockType.DIVIDER || target == BlockType.TABLE || target == BlockType.IMAGE -> {
+                val newBlockId: Long
+                if (blank) {
+                    blocks = BlockOps.convert(blocks, block.id, target)
+                    newBlockId = block.id
+                } else {
+                    newBlockId = com.zenkit.notes.domain.Blocks.nextId(blocks)
+                    val inserted = mutableListOf(com.zenkit.notes.domain.Blocks.paragraph(newBlockId, target))
+                    if (target == BlockType.DIVIDER) {
+                        inserted.add(Block(id = newBlockId + 1, type = BlockType.PARAGRAPH))
+                    }
+                    blocks = BlockOps.insertAfter(blocks, BlockOps.indexOf(blocks, block.id), inserted)
+                }
+                if (target == BlockType.IMAGE) {
+                    pickImageBlockId = newBlockId
+                    focusBlockId = newBlockId
+                } else if (target == BlockType.TABLE) {
+                    focusBlockId = null
+                } else {
+                    val afterDivider = blocks.firstOrNull { it.id == newBlockId + 1 }
+                    focusBlockId = afterDivider?.id ?: if (!blank) block.id else null
+                    focusCursor = if (focusBlockId == block.id) updated.text.length else 0
+                }
+            }
+            else -> {
+                if (blank) {
+                    blocks = BlockOps.convert(blocks, block.id, target)
+                    focusBlockId = block.id
+                    focusCursor = 0
+                } else {
+                    val newId = com.zenkit.notes.domain.Blocks.nextId(blocks)
+                    val newBlock = com.zenkit.notes.domain.Blocks.paragraph(newId, target)
+                    blocks = BlockOps.insertAfter(blocks, BlockOps.indexOf(blocks, block.id), listOf(newBlock))
+                    focusBlockId = newId
+                    focusCursor = 0
+                }
+            }
+        }
+
+        val focus = focusBlockId
+        mutateEditor {
+            it.copy(
+                blocks = blocks,
+                slash = null,
+                selectedBlockIds = emptySet(),
+                selection = focus?.let { id -> BlockSelection(id, focusCursor, focusCursor) },
+                focusedBlockId = focus,
+                focusRequest = focus?.let { id -> FocusRequest(id, focusCursor, ++focusNonce) },
+            )
+        }
+        pickImageBlockId?.let { _events.tryEmit(NotesEvent.PickImages(it)) }
+    }
+
+    fun onPickImagesResult(blockId: Long, uris: List<Uri>) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
-            persistMutex.withLock {
-                runCatching {
-                    store.save(note.copy(pinned = !note.pinned, updatedAt = clock()))
-                }
+            val names = withContext(Dispatchers.IO) { imageStore.importAll(uris) }
+            if (names.isEmpty()) {
+                _events.tryEmit(NotesEvent.ImageAddFailed)
+                return@launch
+            }
+            mutateEditor {
+                it.copy(blocks = BlockOps.appendImagesToBlock(it.blocks, blockId, names))
             }
         }
     }
 
-    fun deleteNote(note: Note) {
+    fun onRemoveImage(blockId: Long, name: String) {
+        val current = _editorState.value ?: return
+        val block = current.blocks.firstOrNull { it.id == blockId } ?: return
+        if (name !in block.images) return
+        val blocks = BlockOps.removeImage(current.blocks, blockId, name)
+        mutateEditor { it.copy(blocks = blocks) }
         viewModelScope.launch {
-            persistMutex.withLock {
-                if (runCatching { store.delete(note.id) }.isSuccess) {
-                    _events.tryEmit(NotesEvent.NOTE_DELETED)
-                }
+            val stillUsed = runCatching { store.allNotes() }.getOrDefault(emptyList())
+                .flatMap { BlockOps.referencedImages(it.blocks) }
+                .toSet()
+            val localUsed = BlockOps.referencedImages(blocks)
+            if (name !in stillUsed && name !in localUsed) {
+                withContext(Dispatchers.IO) { imageStore.delete(name) }
             }
         }
     }
 
-    private fun editDraft(transform: (EditorUiState) -> EditorUiState) {
+    // ---- Block operations ----
+
+    fun onConvertBlock(blockId: Long, type: BlockType) {
+        val current = _editorState.value ?: return
+        val block = current.blocks.firstOrNull { it.id == blockId } ?: return
+        if (block.type == type) return
+        val blocks = BlockOps.convert(current.blocks, blockId, type)
+        val cursor = blocks.firstOrNull { it.id == blockId }?.text?.length ?: 0
+        val shouldFocus = current.focusedBlockId == blockId && type.isText
+        mutateEditor {
+            it.copy(
+                blocks = blocks,
+                slash = null,
+                selectedBlockIds = emptySet(),
+                focusRequest = if (shouldFocus) FocusRequest(blockId, cursor, ++focusNonce) else it.focusRequest,
+                selection = if (shouldFocus) BlockSelection(blockId, cursor, cursor) else null,
+            )
+        }
+        if (type == BlockType.IMAGE) _events.tryEmit(NotesEvent.PickImages(blockId))
+    }
+
+    fun onToggleTodo(blockId: Long) {
+        val blocks = BlockOps.toggleChecked(_editorState.value?.blocks ?: return, blockId)
+        mutateEditor { it.copy(blocks = blocks) }
+    }
+
+    fun onInsertBlockAfter(blockId: Long?, type: BlockType = BlockType.PARAGRAPH) {
+        val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
+        val blocks = current.blocks
+        val index = blockId?.let { BlockOps.indexOf(blocks, it) }?.takeIf { it >= 0 } ?: (blocks.size - 1)
+        val newId = com.zenkit.notes.domain.Blocks.nextId(blocks)
+        val newBlock = com.zenkit.notes.domain.Blocks.paragraph(newId, type)
+        val updated = BlockOps.insertAfter(blocks, index, listOf(newBlock))
+        mutateEditor {
+            it.copy(
+                blocks = updated,
+                slash = null,
+                selection = BlockSelection(newId, 0, 0),
+                focusedBlockId = newId,
+                focusRequest = FocusRequest(newId, 0, ++focusNonce),
+            )
+        }
+    }
+
+    fun requestFocusBlock(blockId: Long) {
+        val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
+        val block = current.blocks.firstOrNull { it.id == blockId } ?: return
+        val cursor = block.text.length
+        _editorState.value = current.copy(
+            focusedBlockId = blockId,
+            selection = BlockSelection(blockId, cursor, cursor),
+            slash = null,
+            selectedBlockIds = emptySet(),
+            focusRequest = FocusRequest(blockId, cursor, ++focusNonce),
+        )
+    }
+
+    /** Bottom toolbar "+": adds (or reuses) a trailing paragraph and opens the insert menu on it. */
+    fun onInsertMenuAtEnd() {
+        val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
+        val last = current.blocks.lastOrNull()
+        var blocks = current.blocks
+        val targetId: Long
+        if (last == null || !last.type.isText || last.text.isNotEmpty()) {
+            targetId = com.zenkit.notes.domain.Blocks.nextId(blocks)
+            blocks = BlockOps.insertAfter(blocks, blocks.size - 1, listOf(Block(id = targetId)))
+        } else {
+            targetId = last.id
+        }
+        val (recent, rest) = SlashCommands.menu(settingsStore.recentSlash.value)
+        mutateEditor {
+            it.copy(
+                blocks = blocks,
+                slash = SlashState(targetId, -1, recent, rest),
+                selection = BlockSelection(targetId, 0, 0),
+                focusedBlockId = targetId,
+                selectedBlockIds = emptySet(),
+                focusRequest = FocusRequest(targetId, 0, ++focusNonce),
+            )
+        }
+    }
+
+    fun createLibraryForEditor(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val library = runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@launch
+            if (_editorState.value != null) {
+                setEditorLibrary(library.id)
+            }
+            _events.tryEmit(NotesEvent.LibrarySaved)
+        }
+    }
+
+    // ---- Block multi-select & batch actions ----
+
+    fun onToggleBlockSelected(blockId: Long) {
+        val current = _editorState.value ?: return
+        if (current.slash != null) return
+        val selected = if (blockId in current.selectedBlockIds) current.selectedBlockIds - blockId else current.selectedBlockIds + blockId
+        _editorState.value = current.copy(
+            selectedBlockIds = selected,
+            selection = null,
+            slash = null,
+            focusRequest = null,
+            focusedBlockId = null,
+        )
+    }
+
+    fun onSelectAllBlocks() {
+        val current = _editorState.value ?: return
+        _editorState.value = current.copy(
+            selectedBlockIds = current.blocks.map { it.id }.toSet(),
+            selection = null,
+            slash = null,
+            focusRequest = null,
+            focusedBlockId = null,
+        )
+    }
+
+    fun onClearBlockSelection() {
+        val current = _editorState.value ?: return
+        if (current.selectedBlockIds.isEmpty()) return
+        _editorState.value = current.copy(selectedBlockIds = emptySet())
+    }
+
+    fun onMoveBlock(blockId: Long, toIndex: Int) {
+        val current = _editorState.value ?: return
+        val fromIndex = BlockOps.indexOf(current.blocks, blockId)
+        if (fromIndex < 0) return
+        val blocks = BlockOps.moveBlock(current.blocks, fromIndex, toIndex)
+        if (blocks == current.blocks) return
+        mutateEditor { it.copy(blocks = blocks) }
+    }
+
+    fun onBatchToggleTodo() {
+        val current = _editorState.value ?: return
+        val ids = current.selectedBlockIds
+        if (ids.isEmpty()) return
+        val blocks = BlockOps.toggleTodoForSelection(current.blocks, ids)
+        mutateEditor { it.copy(blocks = blocks, selectedBlockIds = emptySet()) }
+    }
+
+    fun onBatchConvert(type: BlockType) {
+        val current = _editorState.value ?: return
+        val ids = current.selectedBlockIds
+        if (ids.isEmpty()) return
+        var blocks = current.blocks
+        ids.forEach { id ->
+            val block = blocks.firstOrNull { it.id == id } ?: return@forEach
+            if (block.type.isText && block.type != type) {
+                blocks = BlockOps.convert(blocks, id, type)
+            }
+        }
+        mutateEditor { it.copy(blocks = blocks, selectedBlockIds = emptySet()) }
+    }
+
+    fun onBatchCopy() {
+        val current = _editorState.value ?: return
+        val ids = current.selectedBlockIds
+        if (ids.isEmpty()) return
+        _events.tryEmit(NotesEvent.Clipboard(BlockOps.copyText(current.blocks, ids)))
+    }
+
+    fun onBatchCut() {
+        val current = _editorState.value ?: return
+        val ids = current.selectedBlockIds
+        if (ids.isEmpty()) return
+        _events.tryEmit(NotesEvent.Clipboard(BlockOps.copyText(current.blocks, ids)))
+        val blocks = BlockOps.removeBlocks(current.blocks, ids)
+        mutateEditor { it.copy(blocks = blocks, selectedBlockIds = emptySet(), selection = null, focusRequest = null) }
+    }
+
+    fun onBatchDelete() {
+        val current = _editorState.value ?: return
+        val ids = current.selectedBlockIds
+        if (ids.isEmpty()) return
+        val blocks = BlockOps.removeBlocks(current.blocks, ids)
+        mutateEditor { it.copy(blocks = blocks, selectedBlockIds = emptySet(), selection = null, focusRequest = null) }
+    }
+
+    // ---- Table editing ----
+
+    fun onTableCellChange(blockId: Long, row: Int, column: Int, value: String) {
+        val blocks = BlockOps.setTableCell(_editorState.value?.blocks ?: return, blockId, row, column, value)
+        mutateEditor(blockId = blockId, coalesce = true) { it.copy(blocks = blocks) }
+    }
+
+    fun onTableAddRow(blockId: Long) {
+        val blocks = BlockOps.tableAddRow(_editorState.value?.blocks ?: return, blockId)
+        mutateEditor { it.copy(blocks = blocks) }
+    }
+
+    fun onTableAddColumn(blockId: Long) {
+        val blocks = BlockOps.tableAddColumn(_editorState.value?.blocks ?: return, blockId)
+        mutateEditor { it.copy(blocks = blocks) }
+    }
+
+    fun onTableDeleteRow(blockId: Long) {
+        val current = _editorState.value ?: return
+        val table = current.blocks.firstOrNull { it.id == blockId }?.table ?: return
+        val blocks = BlockOps.tableDeleteRow(current.blocks, blockId, table.rowCount - 1)
+        mutateEditor { it.copy(blocks = blocks) }
+    }
+
+    fun onTableDeleteColumn(blockId: Long) {
+        val current = _editorState.value ?: return
+        val table = current.blocks.firstOrNull { it.id == blockId }?.table ?: return
+        val blocks = BlockOps.tableDeleteColumn(current.blocks, blockId, table.columnCount - 1)
+        mutateEditor { it.copy(blocks = blocks) }
+    }
+
+    // ---- Persistence core ----
+
+    private fun resetHistory() {
+        undoStack.clear()
+        redoStack.clear()
+        lastEditBlockId = null
+        lastEditTime = 0L
+    }
+
+    private fun EditorUiState.toSnapshot(): DraftSnapshot = DraftSnapshot(
+        title = title,
+        blocks = blocks,
+        tagsInput = tagsInput,
+        pinned = pinned,
+        libraryId = libraryId,
+    )
+
+    private fun mutateEditor(
+        blockId: Long? = null,
+        coalesce: Boolean = false,
+        coalesceKey: Long? = blockId,
+        record: Boolean = true,
+        transform: (EditorUiState) -> EditorUiState,
+    ) {
         val current = _editorState.value ?: return
         if (current.isLoading || current.isClosing) return
         val updated = transform(current)
         if (updated == current) return
+        if (record) {
+            val now = clock()
+            val merge = coalesce && coalesceKey != null && coalesceKey == lastEditBlockId && now - lastEditTime < COALESCE_WINDOW_MS
+            if (merge) {
+                lastEditTime = now
+            } else {
+                undoStack.addLast(current.toSnapshot())
+                while (undoStack.size > MAX_HISTORY) undoStack.removeFirst()
+                redoStack.clear()
+                lastEditBlockId = if (coalesce) coalesceKey else null
+                lastEditTime = now
+            }
+        } else {
+            lastEditBlockId = null
+        }
         _editorState.value = updated.copy(
             revision = current.revision + 1,
             hasUnsavedChanges = true,
+            undoCount = undoStack.size,
+            redoCount = redoStack.size,
         )
         scheduleAutosave()
     }
 
     private fun scheduleAutosave() {
         debounceJob?.cancel()
+        if (!settingsStore.settings.value.autoSave) return
         debounceJob = viewModelScope.launch {
             delay(NoteDraftPolicy.AUTO_SAVE_DEBOUNCE_MS)
             requestSave()
@@ -299,7 +1088,7 @@ class NotesViewModel(
                         if (_editorState.value?.hasUnsavedChanges != true) break
                     }
                 } catch (_: Exception) {
-                    // Keep the dirty flag so the next edit or close retries the save.
+                    // Keep the dirty flag so the next edit, close or onStop retries the save.
                 } finally {
                     val latest = _editorState.value
                     if (latest != null && !latest.isLoading) {
@@ -323,9 +1112,10 @@ class NotesViewModel(
         val note = Note(
             id = snapshot.noteId ?: 0L,
             title = NoteDraftPolicy.titleForSave(snapshot.title),
-            content = snapshot.content,
+            blocks = snapshot.blocks,
             pinned = snapshot.pinned,
             tags = snapshot.tags,
+            libraryId = snapshot.libraryId,
             createdAt = snapshot.createdAt ?: now,
             updatedAt = now,
         )
@@ -336,9 +1126,10 @@ class NotesViewModel(
         sessionId = sessionId,
         noteId = id,
         title = title,
-        content = content,
+        blocks = blocks.ifEmpty { listOf(Block(id = 1L)) },
         tagsInput = TagParser.join(tags),
         pinned = pinned,
+        libraryId = libraryId,
         createdAt = createdAt,
         updatedAt = updatedAt,
         savedAt = updatedAt,
@@ -346,8 +1137,16 @@ class NotesViewModel(
     )
 
     companion object {
-        fun factory(store: NotesStore): ViewModelProvider.Factory = viewModelFactory {
-            initializer { NotesViewModel(store) }
+        private const val MAX_HISTORY = 60
+        private const val COALESCE_WINDOW_MS = 1800L
+        private const val COALESCE_TITLE = -1L
+
+        fun factory(
+            store: NotesStore,
+            settingsStore: SettingsStore,
+            imageStore: ImageStore,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { NotesViewModel(store, settingsStore, imageStore) }
         }
     }
 }

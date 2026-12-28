@@ -79,19 +79,6 @@ fun weekdayLabel(dayOfWeek: DayOfWeek): String = stringResource(
 )
 
 @Composable
-fun weekdayShortLabel(dayOfWeek: DayOfWeek): String = stringResource(
-    when (dayOfWeek) {
-        DayOfWeek.MONDAY -> R.string.weekday_short_mon
-        DayOfWeek.TUESDAY -> R.string.weekday_short_tue
-        DayOfWeek.WEDNESDAY -> R.string.weekday_short_wed
-        DayOfWeek.THURSDAY -> R.string.weekday_short_thu
-        DayOfWeek.FRIDAY -> R.string.weekday_short_fri
-        DayOfWeek.SATURDAY -> R.string.weekday_short_sat
-        DayOfWeek.SUNDAY -> R.string.weekday_short_sun
-    },
-)
-
-@Composable
 fun TagPill(
     text: String,
     modifier: Modifier = Modifier,
@@ -205,6 +192,7 @@ fun EmptyState(
     title: String,
     description: String,
     modifier: Modifier = Modifier,
+    icon: AppIconKind = AppIconKind.Note,
 ) {
     val palette = LocalNotesPalette.current
     Column(
@@ -221,7 +209,7 @@ fun EmptyState(
             contentAlignment = Alignment.Center,
         ) {
             AppIcon(
-                kind = AppIconKind.Note,
+                kind = icon,
                 contentDescription = null,
                 modifier = Modifier.size(30.dp),
                 tint = palette.onAccentSoft,
@@ -246,32 +234,39 @@ fun EmptyState(
 }
 
 @Composable
-fun DeleteNoteDialog(
+fun ConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    danger: Boolean = true,
+    dismissLabel: String = stringResource(R.string.delete_dialog_cancel),
 ) {
     val palette = LocalNotesPalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = stringResource(R.string.delete_dialog_title),
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
             )
         },
         text = {
             Text(
-                text = stringResource(R.string.delete_dialog_message),
+                text = message,
                 style = MaterialTheme.typography.bodyMedium,
             )
         },
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
-                colors = ButtonDefaults.textButtonColors(contentColor = palette.danger),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = if (danger) palette.danger else palette.accent,
+                ),
             ) {
                 Text(
-                    text = stringResource(R.string.delete_dialog_confirm),
+                    text = confirmLabel,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -281,13 +276,27 @@ fun DeleteNoteDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.textButtonColors(contentColor = palette.body),
             ) {
-                Text(text = stringResource(R.string.delete_dialog_cancel))
+                Text(text = dismissLabel)
             }
         },
         containerColor = palette.surface,
         titleContentColor = palette.text,
         textContentColor = palette.body,
         shape = NotesShapes.Panel,
+    )
+}
+
+@Composable
+fun DeleteNoteDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ConfirmDialog(
+        title = stringResource(R.string.delete_dialog_title),
+        message = stringResource(R.string.delete_dialog_message),
+        confirmLabel = stringResource(R.string.delete_dialog_confirm),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
     )
 }
 
@@ -314,7 +323,7 @@ fun PopupMenuSurface(
 @Composable
 fun PopupMenuItem(
     text: String,
-    icon: AppIconKind,
+    icon: AppIconKind?,
     tint: Color,
     onClick: () -> Unit,
 ) {
@@ -325,14 +334,16 @@ fun PopupMenuItem(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(
-            kind = icon,
-            contentDescription = null,
-            modifier = Modifier.size(17.dp),
-            tint = tint,
-            strokeWidth = 1.9.dp,
-        )
-        Spacer(Modifier.size(10.dp))
+        if (icon != null) {
+            AppIcon(
+                kind = icon,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+                tint = tint,
+                strokeWidth = 1.9.dp,
+            )
+            Spacer(Modifier.size(10.dp))
+        }
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,

@@ -5,21 +5,39 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zenkit.notes.domain.ThemeMode
 import com.zenkit.notes.ui.NotesApp
 import com.zenkit.notes.ui.NotesViewModel
 import com.zenkit.notes.ui.theme.NotesTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: NotesViewModel by viewModels {
-        NotesViewModel.factory((application as NotesApplication).container.noteRepository)
+        val container = (application as NotesApplication).container
+        NotesViewModel.factory(
+            store = container.noteRepository,
+            settingsStore = container.settingsStore,
+            imageStore = container.imageStore,
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            NotesTheme {
-                NotesApp(viewModel = viewModel)
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val darkTheme = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            NotesTheme(darkTheme = darkTheme, fontScale = settings.fontSize.scale) {
+                NotesApp(
+                    viewModel = viewModel,
+                    imageStore = (application as NotesApplication).container.imageStore,
+                )
             }
         }
     }

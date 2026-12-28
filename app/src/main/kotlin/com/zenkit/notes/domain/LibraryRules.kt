@@ -11,13 +11,19 @@ object LibraryRules {
 
     fun isValid(name: String): Boolean = clean(name).isNotEmpty()
 
+    /** Finds an existing library whose name matches [name] after cleaning, ignoring case. */
+    fun findByName(name: String, libraries: List<Library>): Library? {
+        val target = clean(name).lowercase(Locale.ROOT)
+        if (target.isEmpty()) return null
+        return libraries.firstOrNull { clean(it.name).lowercase(Locale.ROOT) == target }
+    }
+
     /**
      * True when [name] is already used by another library (case-insensitive).
      * [excludeId] lets a library keep its own name while being renamed.
      */
     fun isDuplicate(name: String, libraries: List<Library>, excludeId: Long? = null): Boolean {
-        val target = clean(name).lowercase(Locale.ROOT)
-        if (target.isEmpty()) return false
-        return libraries.any { it.id != excludeId && it.name.trim().lowercase(Locale.ROOT) == target }
+        val match = findByName(name, libraries) ?: return false
+        return match.id != excludeId
     }
 }

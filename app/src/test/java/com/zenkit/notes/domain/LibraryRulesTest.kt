@@ -28,4 +28,16 @@ class LibraryRulesTest {
         assertFalse(LibraryRules.isDuplicate("Work", libraries, excludeId = 1))
         assertFalse(LibraryRules.isDuplicate("   ", libraries))
     }
+
+    @Test
+    fun `findByName matches after cleaning and ignores case`() {
+        val libraries = listOf(
+            Library(id = 1, name = "Work"),
+            Library(id = 2, name = "生活"),
+        )
+        assertEquals(1L, LibraryRules.findByName(" work ", libraries)?.id)
+        assertEquals(2L, LibraryRules.findByName("生活", libraries)?.id)
+        assertEquals(null, LibraryRules.findByName("读书", libraries))
+        assertEquals(null, LibraryRules.findByName("   ", libraries))
+    }
 }

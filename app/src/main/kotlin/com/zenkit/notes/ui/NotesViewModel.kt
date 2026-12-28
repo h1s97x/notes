@@ -455,7 +455,7 @@ class NotesViewModel(
         viewModelScope.launch {
             persistMutex.withLock {
                 val all = runCatching { store.allLibraries() }.getOrDefault(emptyList())
-                val existing = all.firstOrNull { it.name.trim().equals(clean, ignoreCase = true) }
+                val existing = LibraryRules.findByName(clean, all)
                 val library = existing ?: runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@withLock
                 if (runCatching { store.save(note.copy(libraryId = library.id)) }.isSuccess) {
                     _events.tryEmit(NotesEvent.NoteLibraryChanged(library.name))
@@ -1068,7 +1068,7 @@ class NotesViewModel(
         if (clean.isEmpty()) return
         viewModelScope.launch {
             val existing = runCatching {
-                store.allLibraries().firstOrNull { it.name.trim().equals(clean, ignoreCase = true) }
+                LibraryRules.findByName(clean, store.allLibraries())
             }.getOrNull()
             if (existing != null) {
                 if (_editorState.value != null) setEditorLibrary(existing.id)

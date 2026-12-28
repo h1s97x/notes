@@ -210,9 +210,8 @@ object NoteExport {
             .trim()
             .replace(Regex("\\s+"), "-")
             .take(32)
-            .ifEmpty { "无标题" }
         val stamp = fileTimeFormat.format(Instant.ofEpochMilli(nowMillis).atZone(zone))
-        return "$prefix-$safe-$stamp.$extension"
+        return if (safe.isEmpty()) "$prefix-$stamp.$extension" else "$prefix-$safe-$stamp.$extension"
     }
 
     private fun mdCell(value: String): String = value.replace("|", "\\|").replace("\n", " ").trim()

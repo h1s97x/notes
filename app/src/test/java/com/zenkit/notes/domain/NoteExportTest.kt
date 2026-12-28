@@ -83,9 +83,11 @@ class NoteExportTest {
     @Test
     fun `export file name sanitizes illegal characters`() {
         val name = NoteExport.exportFileName("便签", " 周末/计划: A?B*C ", "md", now, zone)
+        val untitled = NoteExport.exportFileName("便签", "   ", "txt", now, zone)
         val backup = NoteExport.exportFileName("zenkit-notes-backup", "", "json", now, zone)
 
         assertEquals("便签-周末-计划-A-B-C-20261228-1530.md", name)
-        assertEquals("zenkit-notes-backup-无标题-20261228-1530.json", backup)
+        assertEquals("便签-20261228-1530.txt", untitled)
+        assertEquals("zenkit-notes-backup-20261228-1530.json", backup)
     }
 }

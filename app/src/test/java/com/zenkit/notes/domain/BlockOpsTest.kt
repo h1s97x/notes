@@ -1,0 +1,133 @@
+package com.zenkit.notes.domain
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class BlockOpsTest {
+    private fun p(id: Long, text: String, type: BlockType = BlockType.PARAGRAPH) =
+        Block(id = id, type = type, text = text)
+
+    @Test
+    fun `enter splits block and continues list type`() {
+        val blocks = listOf(p(1, "第一条", BlockType.TODO), p(2, "第二条"))
+        val result = BlockOps.splitOnNewlines(blocks, 1, "第一条\n", 4)
+
+        assertEquals(3, result.blocks.size)
+        assertEquals("第一条", result.blocks[0].text)
+        assertEquals(BlockType.TODO, result.blocks[1].type)
+        assertEquals("", result.blocks[1].text)
+        assertEquals("第二条", result.blocks[2].text)
+        assertEquals(result.blocks[1].id, result.focusBlockId)
+        assertEquals(0, result.cursor)
+    }
+
+    @Test
+    fun `enter in heading continues as paragraph and multline paste creates multiple blocks`() {
+        val blocks = listOf(p(1, "标题", BlockType.HEADING1))
+        val result = BlockOps.splitOnNewlines(blocks, 1, "标题\n甲\n乙", 6)
+
+        assertEquals(3, result.blocks.size)
+        assertEquals(BlockType.HEADING1, result.blocks[0].type)
+        assertEquals(BlockType.PARAGRAPH, result.blocks[1].type)
+        assertEquals("乙", result.blocks[2].text)
+        assertEquals(result.blocks[2].id, result.focusBlockId)
+        assertEquals(1, result.cursor)
+    }
+
+    @Test
+    fun `convert initializes table and image types`() {
+        val blocks = listOf(p(1, "abc"))
+        val table = BlockOps.convert(blocks, 1, BlockType.TABLE)
+        assertEquals(BlockType.TABLE, table[0].type)
+        assertEquals(TableData(listOf(listOf("", ""), listOf("", ""))), table[0].table)
+
+        val image = BlockOps.convert(table, 1, BlockType.IMAGE)
+        assertEquals(BlockType.IMAGE, image[0].type)
+        assertEquals(null, image[0].table)
+        assertEquals("", image[0].text)
+    }
+
+    @Test
+    fun `move and remove keep block order and never leave empty list`() {
+        val blocks = listOf(p(1, "a"), p(2, "b"), p(3, "c"))
+        assertEquals(listOf(2L, 3L, 1L), BlockOps.moveBlock(blocks, 0, 2).map { it.id })
+        assertEquals(listOf(3L, 1L, 2L), BlockOps.moveBlock(blocks, 2, 0).map { it.id })
+
+        val removed = BlockOps.removeBlocks(blocks, setOf(1L, 2L, 3L))
+        assertEquals(1, removed.size)
+        assertEquals("", removed[0].text)
+    }
+
+    @Test
+    fun `batch todo toggle converts text blocks and reverts toggled ones`() {
+        val blocks = listOf(p(1, "a"), p(2, "b", BlockType.TODO), p(3, "", BlockType.DIVIDER))
+        val converted = BlockOps.toggleTodoForSelection(blocks, setOf(1L, 2L, 3L))
+
+        assertEquals(BlockType.TODO, converted[0].type)
+        assertEquals(BlockType.PARAGRAPH, converted[1].type)
+        assertEquals(BlockType.DIVIDER, converted[2].type)
+    }
+
+    @Test
+    fun `table rows and columns edit with bounds`() {
+        val table = TableData(listOf(listOf("a", "b"), listOf("c", "d")))
+        val withCell = table.withCell(1, 0, "C")
+        assertEquals("C", withCell.cell(1, 0))
+        assertEquals(table, table.withCell(9, 9, "x"))
+
+        assertEquals(3, table.addRow().rowCount)
+        assertEquals(3, table.addColumn().columnCount)
+        assertEquals(1, table.deleteRow(0).rowCount)
+        assertEquals(1, table.deleteColumn(1).columnCount)
+        assertEquals(TableData(listOf(listOf("only"))), TableData(listOf(listOf("only"))).deleteRow(0))
+    }
+
+    @Test
+    fun `outline lists headings with indentation levels`() {
+        val blocks = listOf(
+            p(1, "大标题", BlockType.HEADING1),
+            p(2, "正文"),
+            p(3, "副标题", BlockType.SUBTITLE),
+            p(4, "小节", BlockType.HEADING3),
+            p(5, "  ", BlockType.HEADING2),
+        )
+        val outline = Blocks.outline(blocks)
+
+        assertEquals(listOf(1L, 3L, 4L, 5L), outline.map { it.blockId })
+        assertEquals(listOf(1, 2, 3, 2), outline.map { it.level })
+        assertEquals(listOf(0, 2, 3, 4), outline.map { it.blockIndex })
+        assertEquals("标题", outline[3].title)
+    }
+
+    @Test
+    fun `stats count characters ignoring whitespace and divider`() {
+        val blocks = listOf(p(1, "你好 世界"), p(2, "", BlockType.DIVIDER), Block(id = 3, type = BlockType.IMAGE, images = listOf("a.jpg")))
+        val stats = Blocks.stats("标题", blocks)
+
+        assertEquals(6, stats.wordCount)
+        assertEquals(3, stats.blockCount)
+    }
+
+    @Test
+    fun `copy text formats list blocks`() {
+        val blocks = listOf(
+            p(1, "任务", BlockType.TODO).copy(checked = true),
+            p(2, "条目", BlockType.BULLET),
+            p(3, "正文"),
+        )
+        assertEquals("[x] 任务\n• 条目\n正文", BlockOps.copyText(blocks, setOf(1L, 2L, 3L)))
+    }
+
+    @Test
+    fun `images can be appended and referenced`() {
+        val blocks = listOf(p(1, ""))
+        val withImages = BlockOps.appendImagesToBlock(blocks, 1, listOf("a.jpg", "b.jpg", "a.jpg"))
+
+        assertEquals(BlockType.IMAGE, withImages[0].type)
+        assertEquals(listOf("a.jpg", "b.jpg"), withImages[0].images)
+        assertEquals(setOf("a.jpg", "b.jpg"), BlockOps.referencedImages(withImages))
+        assertFalse(BlockOps.referencedImages(blocks).isNotEmpty())
+    }
+}

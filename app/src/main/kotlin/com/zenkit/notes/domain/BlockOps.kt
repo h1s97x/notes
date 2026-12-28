@@ -1,0 +1,195 @@
+package com.zenkit.notes.domain
+
+data class BlockEditResult(
+    val blocks: List<Block>,
+    val focusBlockId: Long? = null,
+    val cursor: Int = 0,
+)
+
+object BlockOps {
+    fun indexOf(blocks: List<Block>, blockId: Long): Int = blocks.indexOfFirst { it.id == blockId }
+
+    fun updateText(
+        blocks: List<Block>,
+        blockId: Long,
+        newText: String,
+        start: Int,
+        end: Int,
+    ): List<Block> = blocks.map { block ->
+        if (block.id != blockId) block
+        else block.copy(
+            text = newText,
+            ranges = if (block.type == BlockType.CODE) emptyList()
+            else InlineFormat.adjustForEdit(block.text, newText, block.ranges),
+        )
+    }
+
+    fun setRanges(blocks: List<Block>, blockId: Long, ranges: List<InlineRange>): List<Block> =
+        blocks.map { block ->
+            if (block.id != blockId) block
+            else block.copy(ranges = InlineFormat.sanitize(block.text, ranges))
+        }
+
+    /**
+     * Handles an edit that contains one or more newlines: the current block keeps the text before
+     * the first newline; every following line becomes its own block. List types continue, others
+     * become paragraphs. Returns the new blocks and where the cursor should go.
+     */
+    fun splitOnNewlines(
+        blocks: List<Block>,
+        blockId: Long,
+        newText: String,
+        cursorAfter: Int,
+    ): BlockEditResult {
+        val index = indexOf(blocks, blockId)
+        if (index < 0) return BlockEditResult(blocks)
+        val lines = newText.split('\n')
+        val head = lines.first()
+        val tail = lines.drop(1)
+        if (tail.isEmpty()) return BlockEditResult(blocks)
+        val original = blocks[index]
+        val headBlock = original.copy(
+            text = head,
+            ranges = InlineFormat.adjustForEdit(original.text, head, original.ranges)
+                .mapNotNull { r -> if (r.start >= head.length) null else r.copy(end = minOf(r.end, head.length)) },
+        )
+        val nextType = when (original.type) {
+            BlockType.TODO -> BlockType.TODO
+            BlockType.BULLET -> BlockType.BULLET
+            BlockType.NUMBERED -> BlockType.NUMBERED
+            BlockType.CODE -> BlockType.CODE
+            else -> BlockType.PARAGRAPH
+        }
+        var nextId = Blocks.nextId(blocks)
+        val created = tail.map { line ->
+            Block(id = nextId++, type = nextType, text = line)
+        }
+        val newBlocks = blocks.toMutableList()
+        newBlocks.removeAt(index)
+        newBlocks.addAll(index, listOf(headBlock) + created)
+        // Cursor lands after the newline that was typed; compute the offset inside the tail block.
+        val newlinePos = newText.indexOf('\n')
+        val lastNewline = newText.lastIndexOf('\n')
+        val focusBlock = if (tail.size == 1) created.first() else created.last()
+        val cursor = if (tail.size == 1) {
+            (cursorAfter - (newlinePos + 1)).coerceIn(0, focusBlock.text.length)
+        } else {
+            (cursorAfter - (lastNewline + 1)).coerceIn(0, focusBlock.text.length)
+        }
+        return BlockEditResult(newBlocks, focusBlockId = focusBlock.id, cursor = cursor)
+    }
+
+    fun convert(blocks: List<Block>, blockId: Long, type: BlockType): List<Block> =
+        blocks.map { block ->
+            if (block.id != blockId) block
+            else when (type) {
+                BlockType.TABLE -> block.copy(
+                    type = type,
+                    table = if (block.type == BlockType.TABLE && block.table != null) block.table
+                    else TableData(listOf(listOf("", ""), listOf("", ""))),
+                )
+                BlockType.IMAGE -> block.copy(
+                    type = type,
+                    images = block.images,
+                    text = "",
+                    ranges = emptyList(),
+                    table = null,
+                )
+                BlockType.CODE -> block.copy(type = type, ranges = emptyList(), checked = false)
+                BlockType.DIVIDER -> block.copy(type = type, checked = false)
+                else -> block.copy(type = type, table = null)
+            }
+        }
+
+    fun insertAfter(blocks: List<Block>, afterIndex: Int, newBlocks: List<Block>): List<Block> {
+        val result = blocks.toMutableList()
+        val at = (afterIndex + 1).coerceIn(0, result.size)
+        result.addAll(at, newBlocks)
+        return result
+    }
+
+    fun removeBlocks(blocks: List<Block>, ids: Set<Long>): List<Block> {
+        val remaining = blocks.filterNot { it.id in ids }
+        return if (remaining.isEmpty()) listOf(Block(id = Blocks.nextId(blocks))) else remaining
+    }
+
+    fun moveBlock(blocks: List<Block>, fromIndex: Int, toIndex: Int): List<Block> {
+        if (fromIndex !in blocks.indices) return blocks
+        val target = toIndex.coerceIn(0, blocks.size - 1)
+        if (fromIndex == target) return blocks
+        val result = blocks.toMutableList()
+        val item = result.removeAt(fromIndex)
+        result.add(target, item)
+        return result
+    }
+
+    fun toggleChecked(blocks: List<Block>, blockId: Long): List<Block> =
+        blocks.map { if (it.id == blockId) it.copy(checked = !it.checked) else it }
+
+    fun setChecked(blocks: List<Block>, ids: Set<Long>, checked: Boolean): List<Block> =
+        blocks.map { if (it.id in ids && it.type == BlockType.TODO) it.copy(checked = checked) else it }
+
+    fun toggleTodoForSelection(blocks: List<Block>, ids: Set<Long>): List<Block> = blocks.map { block ->
+        if (block.id !in ids) block
+        else when {
+            block.type == BlockType.TODO -> block.copy(type = BlockType.PARAGRAPH, checked = false)
+            block.type.isText -> block.copy(type = BlockType.TODO, checked = false)
+            else -> block
+        }
+    }
+
+    fun appendImagesToBlock(blocks: List<Block>, blockId: Long, names: List<String>): List<Block> =
+        blocks.map { block ->
+            if (block.id == blockId) block.copy(type = BlockType.IMAGE, images = (block.images + names).distinct(), text = "", ranges = emptyList())
+            else block
+        }
+
+    fun removeImage(blocks: List<Block>, blockId: Long, name: String): List<Block> = blocks.map { block ->
+        if (block.id == blockId) block.copy(images = block.images.filterNot { it == name }) else block
+    }
+
+    fun setTableCell(blocks: List<Block>, blockId: Long, row: Int, column: Int, value: String): List<Block> =
+        blocks.map { block ->
+            if (block.id != blockId || block.table == null) block
+            else block.copy(table = block.table.withCell(row, column, value))
+        }
+
+    fun tableAddRow(blocks: List<Block>, blockId: Long): List<Block> = blocks.map { block ->
+        if (block.id != blockId || block.table == null) block
+        else block.copy(table = block.table.addRow())
+    }
+
+    fun tableAddColumn(blocks: List<Block>, blockId: Long): List<Block> = blocks.map { block ->
+        if (block.id != blockId || block.table == null) block
+        else block.copy(table = block.table.addColumn())
+    }
+
+    fun tableDeleteRow(blocks: List<Block>, blockId: Long, row: Int): List<Block> = blocks.map { block ->
+        if (block.id != blockId || block.table == null) block
+        else block.copy(table = block.table.deleteRow(row))
+    }
+
+    fun tableDeleteColumn(blocks: List<Block>, blockId: Long, column: Int): List<Block> = blocks.map { block ->
+        if (block.id != blockId || block.table == null) block
+        else block.copy(table = block.table.deleteColumn(column))
+    }
+
+    fun copyText(blocks: List<Block>, ids: Set<Long>): String {
+        val ordered = blocks.filter { it.id in ids }
+        return ordered.joinToString("\n") { block ->
+            when (block.type) {
+                BlockType.TODO -> (if (block.checked) "[x] " else "[ ] ") + block.text
+                BlockType.BULLET -> "• " + block.text
+                BlockType.NUMBERED -> "1. " + block.text
+                BlockType.QUOTE -> "> " + block.text
+                BlockType.DIVIDER -> "———"
+                BlockType.IMAGE -> "[图片]"
+                BlockType.TABLE -> block.table?.rows?.joinToString("\n") { it.joinToString("\t") }.orEmpty()
+                else -> block.text
+            }
+        }
+    }
+
+    fun referencedImages(blocks: List<Block>): Set<String> =
+        blocks.filter { it.type == BlockType.IMAGE }.flatMap { it.images }.toSet()
+}

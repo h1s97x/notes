@@ -253,6 +253,7 @@
 
     <!-- 导出与备份 -->
     <string name="export_title">导出便签</string>
+    <string name="export_file_prefix">便签</string>
     <string name="export_txt">TXT 纯文本</string>
     <string name="export_markdown">Markdown</string>
     <string name="export_html">HTML 网页</string>

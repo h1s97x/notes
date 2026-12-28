@@ -1,5 +1,7 @@
 package com.zenkit.notes.ui
 
+import android.app.Activity
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,6 +77,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -97,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenkit.notes.R
 import com.zenkit.notes.data.ImageStore
 import com.zenkit.notes.domain.Block
@@ -106,9 +110,12 @@ import com.zenkit.notes.domain.InlineFormat
 import com.zenkit.notes.domain.InlineRange
 import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.NoteDraftPolicy
+import com.zenkit.notes.domain.NoteExport
+import com.zenkit.notes.domain.NoteText
 import com.zenkit.notes.domain.SlashCommand
 import com.zenkit.notes.domain.TableData
 import com.zenkit.notes.domain.TagParser
+import com.zenkit.notes.export.ExportFormat
 import com.zenkit.notes.ui.components.AppIcon
 import com.zenkit.notes.ui.components.AppIconKind
 import com.zenkit.notes.ui.components.ConfirmDialog
@@ -156,6 +163,10 @@ fun EditorScreen(
     var showDeleteDialog by remember(state.sessionId) { mutableStateOf(false) }
     var confirmDeleteBlocks by remember(state.sessionId) { mutableStateOf(false) }
     var pickImageBlockId by remember(state.sessionId) { mutableStateOf<Long?>(null) }
+    var showExportSheet by remember(state.sessionId) { mutableStateOf(false) }
+    var pendingExportFormat by remember(state.sessionId) { mutableStateOf<ExportFormat?>(null) }
+    val exporting by viewModel.exporting.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(9),
@@ -163,6 +174,36 @@ fun EditorScreen(
         val target = pickImageBlockId
         pickImageBlockId = null
         if (target != null) viewModel.onPickImagesResult(target, uris)
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val uri = result.data?.data
+        val format = pendingExportFormat
+        pendingExportFormat = null
+        if (result.resultCode == Activity.RESULT_OK && uri != null && format != null) {
+            viewModel.exportCurrentNote(format, uri)
+        }
+    }
+
+    fun startExport(format: ExportFormat) {
+        pendingExportFormat = format
+        val title = NoteText.displayTitle(state.title, state.blocks, 40)
+            .ifBlank { context.getString(R.string.note_untitled) }
+        val fileName = NoteExport.exportFileName(
+            prefix = context.getString(R.string.export_file_prefix),
+            title = title,
+            extension = format.ext,
+            nowMillis = System.currentTimeMillis(),
+            zone = zone,
+        )
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = format.mime
+            putExtra(Intent.EXTRA_TITLE, fileName)
+        }
+        runCatching { exportLauncher.launch(intent) }
     }
 
     LaunchedEffect(viewModel) {
@@ -227,6 +268,15 @@ fun EditorScreen(
                         onClick = {
                             showMenu = false
                             showLibraryDialog = true
+                        },
+                    )
+                    PopupMenuItem(
+                        text = stringResource(R.string.editor_menu_export),
+                        icon = AppIconKind.Export,
+                        tint = palette.text,
+                        onClick = {
+                            showMenu = false
+                            showExportSheet = true
                         },
                     )
                     PopupMenuItem(
@@ -396,6 +446,23 @@ fun EditorScreen(
                     onInsert = { viewModel.onInsertMenuAtEnd() },
                 )
             }
+        }
+    }
+
+    if (showExportSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showExportSheet = false },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        ) {
+            ExportSheetContent(
+                palette = palette,
+                exporting = exporting,
+                onPick = { format ->
+                    showExportSheet = false
+                    startExport(format)
+                },
+            )
         }
     }
 
@@ -2393,6 +2460,66 @@ private fun LibraryPickRow(
                 tint = palette.accent,
                 strokeWidth = 2.2.dp,
             )
+        }
+    }
+}
+
+@Composable
+private fun ExportSheetContent(
+    palette: NotesPalette,
+    exporting: Boolean,
+    onPick: (ExportFormat) -> Unit,
+) {
+    val options = listOf(
+        ExportFormat.TXT to R.string.export_txt,
+        ExportFormat.MARKDOWN to R.string.export_markdown,
+        ExportFormat.HTML to R.string.export_html,
+        ExportFormat.PDF to R.string.export_pdf,
+        ExportFormat.IMAGE to R.string.export_image,
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 26.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.export_title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.text,
+            )
+            if (exporting) {
+                Text(
+                    text = stringResource(R.string.export_busy),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        options.forEach { (format, labelRes) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(NotesShapes.Block)
+                    .clickable(enabled = !exporting) { onPick(format) }
+                    .padding(horizontal = 6.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(labelRes),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (exporting) palette.muted else palette.text,
+                )
+                Text(
+                    text = "." + format.ext,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.muted,
+                )
+            }
         }
     }
 }

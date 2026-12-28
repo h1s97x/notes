@@ -1,6 +1,10 @@
 package com.zenkit.notes.ui
 
+import android.app.Activity
+import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,6 +16,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenkit.notes.R
 import com.zenkit.notes.data.ImageStore
+import com.zenkit.notes.domain.NoteExport
+import java.time.ZoneId
+
+private const val BACKUP_FILE_PREFIX = "zenkit-notes-backup"
 
 @Composable
 fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
@@ -23,6 +31,43 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
     val snackbarHostState = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val zone = remember { ZoneId.systemDefault() }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && uri != null) viewModel.exportBackup(uri)
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && uri != null) viewModel.importBackup(uri)
+    }
+    val onExportBackup: () -> Unit = {
+        val fileName = NoteExport.exportFileName(
+            prefix = BACKUP_FILE_PREFIX,
+            title = "",
+            extension = "json",
+            nowMillis = System.currentTimeMillis(),
+            zone = zone,
+        )
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, fileName)
+        }
+        runCatching { exportBackupLauncher.launch(intent) }
+    }
+    val onImportBackup: () -> Unit = {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }
+        runCatching { importBackupLauncher.launch(intent) }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -39,7 +84,11 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                 NotesEvent.LibrarySaved -> context.getString(R.string.library_saved)
                 NotesEvent.LibraryDeleted -> context.getString(R.string.library_deleted)
                 NotesEvent.ExportFailed -> context.getString(R.string.export_failed)
-                NotesEvent.ExportDone -> context.getString(R.string.export_success)
+                is NotesEvent.ExportDone -> when {
+                    !event.truncated -> context.getString(R.string.export_success)
+                    event.format.ext == "png" -> context.getString(R.string.export_image_truncated)
+                    else -> context.getString(R.string.export_pdf_truncated)
+                }
                 NotesEvent.BackupImportFailed -> context.getString(R.string.import_failed)
                 is NotesEvent.BackupExported ->
                     context.getString(R.string.backup_exported, event.noteCount)
@@ -94,8 +143,8 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                 onMoveToTrash = viewModel::moveNoteToTrash,
                 onOpenTrash = viewModel::openTrash,
                 onOpenSettings = viewModel::openSettings,
-                onExportBackup = {},
-                onImportBackup = {},
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup,
                 onCreateLibrary = viewModel::createLibrary,
                 onDeleteLibrary = viewModel::deleteLibrary,
             )

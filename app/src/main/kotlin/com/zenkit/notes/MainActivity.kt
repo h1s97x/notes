@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
             store = container.noteRepository,
             settingsStore = container.settingsStore,
             imageStore = container.imageStore,
+            exporter = container.exportRenderer,
         )
     }
 

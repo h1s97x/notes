@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zenkit.notes.data.ImageStore
 import com.zenkit.notes.data.NotesStore
 import com.zenkit.notes.data.SettingsStore
+import com.zenkit.notes.domain.BackupCodec
 import com.zenkit.notes.domain.Block
 import com.zenkit.notes.domain.BlockEditResult
 import com.zenkit.notes.domain.BlockOps
@@ -25,6 +26,8 @@ import com.zenkit.notes.domain.SlashCommand
 import com.zenkit.notes.domain.SlashCommands
 import com.zenkit.notes.domain.TagParser
 import com.zenkit.notes.domain.ThemeMode
+import com.zenkit.notes.export.ExportFormat
+import com.zenkit.notes.export.ExportRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -143,13 +146,14 @@ sealed interface NotesEvent {
     data class BackupImported(val notes: Int, val libraries: Int, val skipped: Int) : NotesEvent
     data object BackupImportFailed : NotesEvent
     data object ExportFailed : NotesEvent
-    data object ExportDone : NotesEvent
+    data class ExportDone(val format: ExportFormat, val truncated: Boolean) : NotesEvent
 }
 
 class NotesViewModel(
     private val store: NotesStore,
     private val settingsStore: SettingsStore,
     private val imageStore: ImageStore,
+    private val exporter: ExportRenderer,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
@@ -219,6 +223,9 @@ class NotesViewModel(
 
     private val _events = MutableSharedFlow<NotesEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<NotesEvent> = _events.asSharedFlow()
+
+    private val _exporting = MutableStateFlow(false)
+    val exporting: StateFlow<Boolean> = _exporting.asStateFlow()
 
     private var sessionCounter = 0L
     private var focusNonce = 0L
@@ -381,6 +388,78 @@ class NotesViewModel(
             .toSet()
         withContext(Dispatchers.IO) {
             candidates.filterNot { it in stillUsed }.forEach { imageStore.delete(it) }
+        }
+    }
+
+    // ---- Export & backup ----
+
+    fun exportCurrentNote(format: ExportFormat, uri: Uri) {
+        val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing || _exporting.value) return
+        val now = clock()
+        val note = Note(
+            id = current.noteId ?: 0L,
+            title = current.title.trim(),
+            blocks = current.blocks.filterNot { it.isBlank },
+            pinned = current.pinned,
+            tags = current.tags,
+            libraryId = current.libraryId,
+            createdAt = current.createdAt ?: now,
+            updatedAt = current.updatedAt ?: now,
+        )
+        viewModelScope.launch {
+            _exporting.value = true
+            val result = runCatching { exporter.exportNote(note, format, uri) }.getOrNull()
+            _exporting.value = false
+            if (result == null) {
+                _events.tryEmit(NotesEvent.ExportFailed)
+            } else {
+                _events.tryEmit(NotesEvent.ExportDone(format, result.truncated))
+            }
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        if (_exporting.value) return
+        viewModelScope.launch {
+            _exporting.value = true
+            val count = runCatching {
+                val notes = store.allNotes()
+                val libraries = store.allLibraries()
+                val json = BackupCodec.encode(libraries, notes, clock())
+                exporter.writeBackup(json, uri)
+                notes.size
+            }.getOrNull()
+            _exporting.value = false
+            if (count == null) {
+                _events.tryEmit(NotesEvent.ExportFailed)
+            } else {
+                _events.tryEmit(NotesEvent.BackupExported(count))
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        if (_exporting.value) return
+        viewModelScope.launch {
+            _exporting.value = true
+            val summary = runCatching {
+                val raw = exporter.readBackup(uri) ?: return@runCatching null
+                val payload = BackupCodec.decode(raw) ?: return@runCatching null
+                persistMutex.withLock { store.importBackup(payload) }
+            }.getOrNull()
+            _exporting.value = false
+            if (summary == null) {
+                _events.tryEmit(NotesEvent.BackupImportFailed)
+            } else {
+                _events.tryEmit(
+                    NotesEvent.BackupImported(
+                        notes = summary.importedNotes,
+                        libraries = summary.importedLibraries,
+                        skipped = summary.skipped,
+                    ),
+                )
+            }
         }
     }
 
@@ -1145,8 +1224,9 @@ class NotesViewModel(
             store: NotesStore,
             settingsStore: SettingsStore,
             imageStore: ImageStore,
+            exporter: ExportRenderer,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { NotesViewModel(store, settingsStore, imageStore) }
+            initializer { NotesViewModel(store, settingsStore, imageStore, exporter) }
         }
     }
 }

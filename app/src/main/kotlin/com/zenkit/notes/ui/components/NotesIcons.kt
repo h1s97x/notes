@@ -45,6 +45,7 @@ enum class AppIconKind {
     Check,
     Library,
     Image,
+    Export,
 }
 
 @Composable
@@ -75,6 +76,25 @@ fun AppIcon(
         )
 
         when (kind) {
+            AppIconKind.Export -> {
+                drawLine(tint, pt(12f, 4.5f), pt(12f, 14.5f), stroke, StrokeCap.Round)
+                val arrow = Path().apply {
+                    moveTo(8f * scale, 8.5f * scale)
+                    lineTo(12f * scale, 4.5f * scale)
+                    lineTo(16f * scale, 8.5f * scale)
+                }
+                drawPath(arrow, color = tint, style = lineStyle)
+                val tray = Path().apply {
+                    moveTo(5f * scale, 14f * scale)
+                    lineTo(5f * scale, 18f * scale)
+                    cubicTo(5f * scale, 19.1f * scale, 5.9f * scale, 20f * scale, 7f * scale, 20f * scale)
+                    lineTo(17f * scale, 20f * scale)
+                    cubicTo(18.1f * scale, 20f * scale, 19f * scale, 19.1f * scale, 19f * scale, 18f * scale)
+                    lineTo(19f * scale, 14f * scale)
+                }
+                drawPath(tray, color = tint, style = lineStyle)
+            }
+
             AppIconKind.Back -> {
                 val path = Path().apply {
                     moveTo(14.5f * scale, 5f * scale)

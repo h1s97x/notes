@@ -1,0 +1,63 @@
+package com.zenkit.notes.domain
+
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class NoteTimeTest {
+    private val zone = ZoneId.of("Asia/Shanghai")
+
+    private fun millis(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
+        ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+
+    @Test
+    fun `uses 24 hour clock for today`() {
+        val label = NoteTime.label(
+            timestampMillis = millis(2026, 12, 28, 17, 5),
+            nowMillis = millis(2026, 12, 28, 20, 0),
+            zone = zone,
+        )
+
+        assertEquals(NoteTimeKind.TODAY, label.kind)
+        assertEquals("17:05", label.time)
+    }
+
+    @Test
+    fun `yesterday is decided by calendar date rather than 24 hours`() {
+        val label = NoteTime.label(
+            timestampMillis = millis(2026, 12, 27, 23, 55),
+            nowMillis = millis(2026, 12, 28, 0, 30),
+            zone = zone,
+        )
+
+        assertEquals(NoteTimeKind.YESTERDAY, label.kind)
+        assertEquals("23:55", label.time)
+    }
+
+    @Test
+    fun `same year and earlier year expose date parts`() {
+        val sameYear = NoteTime.label(
+            timestampMillis = millis(2026, 1, 2, 8, 7),
+            nowMillis = millis(2026, 12, 28, 9, 0),
+            zone = zone,
+        )
+        val lastDayOfPreviousYear = NoteTime.label(
+            timestampMillis = millis(2025, 12, 31, 22, 0),
+            nowMillis = millis(2026, 1, 1, 0, 1),
+            zone = zone,
+        )
+        val earlier = NoteTime.label(
+            timestampMillis = millis(2025, 12, 30, 0, 0),
+            nowMillis = millis(2026, 1, 1, 0, 1),
+            zone = zone,
+        )
+
+        assertEquals(NoteTimeKind.THIS_YEAR, sameYear.kind)
+        assertEquals(listOf(2026, 1, 2, "08:07"), listOf(sameYear.year, sameYear.month, sameYear.day, sameYear.time))
+        assertEquals(NoteTimeKind.YESTERDAY, lastDayOfPreviousYear.kind)
+        assertEquals("22:00", lastDayOfPreviousYear.time)
+        assertEquals(NoteTimeKind.EARLIER, earlier.kind)
+        assertEquals(listOf(2025, 12, 30, "00:00"), listOf(earlier.year, earlier.month, earlier.day, earlier.time))
+    }
+}

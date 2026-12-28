@@ -1,7 +1,6 @@
 package com.zenkit.notes.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -159,7 +158,7 @@ private fun LibraryPickRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(NotesShapes.Block)
-            .clickable(onClick = onClick)
+            .pressable(scaleDown = 0.97f, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -200,6 +199,7 @@ fun LibraryNameDialog(
     initial: String,
     confirmLabel: String,
     palette: NotesPalette,
+    isDuplicate: (String) -> Boolean = { false },
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -207,6 +207,7 @@ fun LibraryNameDialog(
         mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length)))
     }
     val clean = LibraryRules.clean(value.text)
+    val duplicate = clean.isNotEmpty() && isDuplicate(clean)
     val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -220,49 +221,60 @@ fun LibraryNameDialog(
             )
         },
         text = {
-            Surface(
-                shape = NotesShapes.Control,
-                color = palette.surfaceAlt,
-            ) {
-                BasicTextField(
-                    value = value,
-                    onValueChange = { raw ->
-                        val limited = LibraryRules.clean(raw.text.replace("\n", ""))
-                        value = if (limited != raw.text) {
-                            raw.copy(text = limited, selection = TextRange(limited.length))
-                        } else {
-                            raw
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    textStyle = style,
-                    singleLine = true,
-                    cursorBrush = SolidColor(palette.accent),
-                    decorationBox = { inner ->
-                        Box {
-                            if (value.text.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.library_name_hint),
-                                    style = style.copy(color = palette.muted.copy(alpha = 0.7f)),
-                                    maxLines = 1,
-                                )
+            Column {
+                Surface(
+                    shape = NotesShapes.Control,
+                    color = palette.surfaceAlt,
+                ) {
+                    BasicTextField(
+                        value = value,
+                        onValueChange = { raw ->
+                            val limited = LibraryRules.clean(raw.text.replace("\n", ""))
+                            value = if (limited != raw.text) {
+                                raw.copy(text = limited, selection = TextRange(limited.length))
+                            } else {
+                                raw
                             }
-                            inner()
-                        }
-                    },
-                )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        textStyle = style,
+                        singleLine = true,
+                        cursorBrush = SolidColor(palette.accent),
+                        decorationBox = { inner ->
+                            Box {
+                                if (value.text.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.library_name_hint),
+                                        style = style.copy(color = palette.muted.copy(alpha = 0.7f)),
+                                        maxLines = 1,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                }
+                if (duplicate) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.library_exists, clean),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.danger,
+                    )
+                }
             }
         },
         confirmButton = {
+            val canConfirm = clean.isNotEmpty() && !duplicate
             TextButton(
-                onClick = { if (clean.isNotEmpty()) onConfirm(clean) },
-                enabled = clean.isNotEmpty(),
+                onClick = { if (canConfirm) onConfirm(clean) },
+                enabled = canConfirm,
             ) {
                 Text(
                     text = confirmLabel,
-                    color = if (clean.isNotEmpty()) palette.accent else palette.muted.copy(alpha = 0.5f),
+                    color = if (canConfirm) palette.accent else palette.muted.copy(alpha = 0.5f),
                     fontWeight = FontWeight.SemiBold,
                 )
             }

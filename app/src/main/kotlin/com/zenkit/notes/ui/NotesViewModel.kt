@@ -454,7 +454,9 @@ class NotesViewModel(
         if (clean.isEmpty()) return
         viewModelScope.launch {
             persistMutex.withLock {
-                val library = runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@withLock
+                val all = runCatching { store.allLibraries() }.getOrDefault(emptyList())
+                val existing = all.firstOrNull { it.name.trim().equals(clean, ignoreCase = true) }
+                val library = existing ?: runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@withLock
                 if (runCatching { store.save(note.copy(libraryId = library.id)) }.isSuccess) {
                     _events.tryEmit(NotesEvent.NoteLibraryChanged(library.name))
                 }

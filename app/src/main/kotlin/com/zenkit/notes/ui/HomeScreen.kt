@@ -340,8 +340,15 @@ fun HomeScreen(
                 showLibrarySheet = false
                 onSelectLibrary(id)
             },
-            onRename = { pendingRenameLibrary = it },
-            onRequestDelete = { pendingDeleteLibrary = it },
+            // Close the sheet before opening a dialog so the result snackbar is visible afterwards.
+            onRename = {
+                showLibrarySheet = false
+                pendingRenameLibrary = it
+            },
+            onRequestDelete = {
+                showLibrarySheet = false
+                pendingDeleteLibrary = it
+            },
             onDismiss = { showLibrarySheet = false },
         )
     }
@@ -371,6 +378,9 @@ fun HomeScreen(
             initial = library.name,
             confirmLabel = stringResource(R.string.library_rename_confirm),
             palette = palette,
+            isDuplicate = { candidate ->
+                LibraryRules.isDuplicate(candidate, state.libraries, excludeId = library.id)
+            },
             onConfirm = { newName ->
                 pendingRenameLibrary = null
                 onRenameLibrary(library.id, newName)
@@ -1376,6 +1386,7 @@ private fun LibrarySheet(
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
+    var createError by remember { mutableStateOf<String?>(null) }
     val renameLabel = stringResource(R.string.library_rename_action, "%s")
     val libraryDeleteLabel = stringResource(R.string.library_delete_action, "%s")
     val enterLabel = stringResource(R.string.library_enter, "%s")
@@ -1396,7 +1407,10 @@ private fun LibrarySheet(
                 val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
                 BasicTextField(
                     value = name,
-                    onValueChange = { raw -> name = LibraryRules.clean(raw.replace("\n", "")) },
+                    onValueChange = { raw ->
+                        name = LibraryRules.clean(raw.replace("\n", ""))
+                        createError = null
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .clip(NotesShapes.Control)
@@ -1422,11 +1436,16 @@ private fun LibrarySheet(
                 Surface(
                     modifier = Modifier
                         .clip(ZenKitShapes.Pill)
-                        .clickable(enabled = name.isNotBlank()) {
+                        .pressable(enabled = name.isNotBlank()) {
                             val clean = LibraryRules.clean(name)
                             if (clean.isNotEmpty()) {
-                                onCreate(clean)
-                                name = ""
+                                if (LibraryRules.isDuplicate(clean, libraries)) {
+                                    createError = clean
+                                } else {
+                                    onCreate(clean)
+                                    name = ""
+                                    createError = null
+                                }
                             }
                         },
                     shape = ZenKitShapes.Pill,
@@ -1439,6 +1458,14 @@ private fun LibrarySheet(
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
+            }
+            createError?.let { duplicateName ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.library_exists, duplicateName),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.danger,
+                )
             }
             Spacer(Modifier.height(14.dp))
             if (libraries.isEmpty()) {
@@ -1460,7 +1487,7 @@ private fun LibrarySheet(
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                                 .clip(NotesShapes.Control)
-                                .clickable { onSelect(library.id) }
+                                .pressable(scaleDown = 0.98f) { onSelect(library.id) }
                                 .semantics { contentDescription = enterLabel.format(library.name) },
                             shape = NotesShapes.Control,
                             color = if (selected) palette.accentSoft else palette.surfaceAlt,
@@ -1497,7 +1524,7 @@ private fun LibrarySheet(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .clickable { onRename(library) }
+                                        .pressable(scaleDown = 0.88f) { onRename(library) }
                                         .semantics {
                                             contentDescription = renameLabel.format(library.name)
                                         },
@@ -1515,7 +1542,7 @@ private fun LibrarySheet(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .clickable { onRequestDelete(library) }
+                                        .pressable(scaleDown = 0.88f) { onRequestDelete(library) }
                                         .semantics {
                                             contentDescription = libraryDeleteLabel.format(library.name)
                                         },

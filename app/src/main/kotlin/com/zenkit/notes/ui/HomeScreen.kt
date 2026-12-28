@@ -993,6 +993,7 @@ private fun LibraryBadge(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ListNoteCard(
     modifier: Modifier = Modifier,
@@ -1057,18 +1058,20 @@ private fun ListNoteCard(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Wrap instead of clipping when a long library name and tags share the footer.
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         text = noteTimeText(note.updatedAt, nowMillis, zone),
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.muted,
                     )
                     note.tags.take(2).forEach { tag ->
-                        Spacer(Modifier.width(6.dp))
                         TagPill(text = tag)
                     }
                     if (libraryName != null) {
-                        Spacer(Modifier.width(6.dp))
                         LibraryBadge(name = libraryName)
                     }
                 }

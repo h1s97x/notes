@@ -3,7 +3,6 @@ package com.zenkit.notes.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,10 +16,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -31,7 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -61,22 +61,29 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.zenkit.common.designsystem.ZenKitShapes
 import com.zenkit.notes.R
 import com.zenkit.notes.data.ImageStore
 import com.zenkit.notes.domain.Blocks
 import com.zenkit.notes.domain.Library
+import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Note
+import com.zenkit.notes.domain.NoteSort
 import com.zenkit.notes.domain.NoteText
 import com.zenkit.notes.ui.components.AppIcon
 import com.zenkit.notes.ui.components.AppIconKind
+import com.zenkit.notes.ui.components.ConfirmDialog
 import com.zenkit.notes.ui.components.DeleteNoteDialog
 import com.zenkit.notes.ui.components.EmptyState
 import com.zenkit.notes.ui.components.FilterPill
+import com.zenkit.notes.ui.components.LibraryNameDialog
+import com.zenkit.notes.ui.components.LibraryPickerDialog
 import com.zenkit.notes.ui.components.NotesLoading
 import com.zenkit.notes.ui.components.PopupMenuItem
 import com.zenkit.notes.ui.components.PopupMenuSurface
@@ -99,6 +106,8 @@ fun HomeScreen(
     onQueryChange: (String) -> Unit,
     onTagSelected: (String?) -> Unit,
     onLibrarySelected: (Long?) -> Unit,
+    onSelectLibrary: (Long?) -> Unit,
+    onSortSelected: (NoteSort) -> Unit,
     onTogglePinnedFilter: () -> Unit,
     onClearFilters: () -> Unit,
     onLayoutToggle: () -> Unit,
@@ -111,7 +120,10 @@ fun HomeScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onCreateLibrary: (String) -> Unit,
+    onRenameLibrary: (Long, String) -> Unit,
     onDeleteLibrary: (Long) -> Unit,
+    onMoveNoteToLibrary: (Note, Long?) -> Unit,
+    onMoveNoteToNewLibrary: (Note, String) -> Unit,
 ) {
     val palette = LocalNotesPalette.current
     val zone = remember { ZoneId.systemDefault() }
@@ -126,6 +138,9 @@ fun HomeScreen(
     var showLibrarySheet by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Note?>(null) }
     var pendingDeleteLibrary by remember { mutableStateOf<Library?>(null) }
+    var pendingRenameLibrary by remember { mutableStateOf<Library?>(null) }
+    var movingNote by remember { mutableStateOf<Note?>(null) }
+    val librariesById = remember(state.libraries) { state.libraries.associateBy { it.id } }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -189,13 +204,20 @@ fun HomeScreen(
                 },
                 onTagSelected = onTagSelected,
                 onLibrarySelected = onLibrarySelected,
+                onManageLibraries = { showLibrarySheet = true },
                 onTogglePinnedFilter = onTogglePinnedFilter,
                 onClearFilters = onClearFilters,
             )
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
-            NewNoteFab(label = stringResource(R.string.new_note), palette = palette, onClick = onNewNote)
+            NewNoteFab(
+                label = stringResource(
+                    if (state.selectedLibraryId != null) R.string.new_note_in_library else R.string.new_note,
+                ),
+                palette = palette,
+                onClick = onNewNote,
+            )
         },
     ) { inner ->
         when {
@@ -214,13 +236,23 @@ fun HomeScreen(
                     .padding(inner),
                 contentAlignment = Alignment.Center,
             ) {
-                if (state.notes.isEmpty() && !state.isFiltering) {
-                    EmptyState(
+                val library = state.selectedLibrary
+                val libraryOnly = state.query.isBlank() && state.selectedTag == null && !state.onlyPinned
+                when {
+                    state.notes.isEmpty() && !state.isFiltering -> EmptyState(
                         title = stringResource(R.string.empty_title),
                         description = stringResource(R.string.empty_desc),
                     )
-                } else {
-                    EmptyState(
+
+                    library != null && libraryOnly -> EmptyState(
+                        title = stringResource(R.string.library_empty_title, library.name),
+                        description = stringResource(R.string.library_empty_desc),
+                        icon = AppIconKind.Library,
+                        actionLabel = stringResource(R.string.library_empty_action),
+                        onAction = onNewNote,
+                    )
+
+                    else -> EmptyState(
                         title = stringResource(R.string.empty_search_title),
                         description = stringResource(R.string.empty_search_desc),
                         icon = AppIconKind.Search,
@@ -242,28 +274,35 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        SectionHeader(state = state, palette = palette)
+                        SectionHeader(state = state, palette = palette, onSortSelected = onSortSelected)
                     }
                     items(items = state.visibleNotes, key = { it.id }) { note ->
+                        val libraryName = note.libraryId?.let { librariesById[it]?.name }
                         if (gridLayout) {
                             GridNoteCard(
                                 note = note,
+                                libraryName = libraryName,
                                 palette = palette,
                                 nowMillis = nowMillis,
                                 zone = zone,
                                 imageStore = imageStore,
                                 onOpen = { onOpenNote(note.id) },
                                 onTogglePin = { onTogglePin(note) },
+                                onMoveToLibrary = { movingNote = note },
+                                onRemoveFromLibrary = { onMoveNoteToLibrary(note, null) },
                                 onMoveToTrash = { pendingDelete = note },
                             )
                         } else {
                             ListNoteCard(
                                 note = note,
+                                libraryName = libraryName,
                                 palette = palette,
                                 nowMillis = nowMillis,
                                 zone = zone,
                                 onOpen = { onOpenNote(note.id) },
                                 onTogglePin = { onTogglePin(note) },
+                                onMoveToLibrary = { movingNote = note },
+                                onRemoveFromLibrary = { onMoveNoteToLibrary(note, null) },
                                 onMoveToTrash = { pendingDelete = note },
                             )
                         }
@@ -277,7 +316,11 @@ fun HomeScreen(
         FilterSheet(
             state = state,
             palette = palette,
-            onLibrarySelected = onLibrarySelected,
+            onSelectLibrary = onSelectLibrary,
+            onManageLibraries = {
+                showFilterSheet = false
+                showLibrarySheet = true
+            },
             onTagSelected = onTagSelected,
             onTogglePinnedFilter = onTogglePinnedFilter,
             onClearFilters = onClearFilters,
@@ -288,10 +331,50 @@ fun HomeScreen(
     if (showLibrarySheet) {
         LibrarySheet(
             libraries = state.libraries,
+            counts = state.libraryCounts,
+            selectedLibraryId = state.selectedLibraryId,
             palette = palette,
             onCreate = onCreateLibrary,
+            onSelect = { id ->
+                showLibrarySheet = false
+                onSelectLibrary(id)
+            },
+            onRename = { pendingRenameLibrary = it },
             onRequestDelete = { pendingDeleteLibrary = it },
             onDismiss = { showLibrarySheet = false },
+        )
+    }
+
+    movingNote?.let { note ->
+        LibraryPickerDialog(
+            title = stringResource(R.string.note_move_library),
+            currentId = note.libraryId,
+            libraries = state.libraries,
+            counts = state.libraryCounts,
+            palette = palette,
+            onSelect = { id ->
+                movingNote = null
+                onMoveNoteToLibrary(note, id)
+            },
+            onCreate = { name ->
+                movingNote = null
+                onMoveNoteToNewLibrary(note, name)
+            },
+            onDismiss = { movingNote = null },
+        )
+    }
+
+    pendingRenameLibrary?.let { library ->
+        LibraryNameDialog(
+            title = stringResource(R.string.library_rename_title),
+            initial = library.name,
+            confirmLabel = stringResource(R.string.library_rename_confirm),
+            palette = palette,
+            onConfirm = { newName ->
+                pendingRenameLibrary = null
+                onRenameLibrary(library.id, newName)
+            },
+            onDismiss = { pendingRenameLibrary = null },
         )
     }
 
@@ -306,43 +389,19 @@ fun HomeScreen(
     }
 
     pendingDeleteLibrary?.let { library ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteLibrary = null },
-            containerColor = palette.surface,
-            shape = NotesShapes.Panel,
-            title = {
-                Text(
-                    text = stringResource(R.string.library_delete),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.text,
-                )
+        ConfirmDialog(
+            title = stringResource(R.string.library_delete_title),
+            message = stringResource(
+                R.string.library_delete_confirm,
+                library.name,
+                state.libraryCounts[library.id] ?: 0,
+            ),
+            confirmLabel = stringResource(R.string.library_delete),
+            onConfirm = {
+                pendingDeleteLibrary = null
+                onDeleteLibrary(library.id)
             },
-            text = {
-                Text(
-                    text = stringResource(R.string.library_delete_confirm, library.name),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.body,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDeleteLibrary = null
-                        onDeleteLibrary(library.id)
-                    },
-                ) {
-                    Text(
-                        text = stringResource(R.string.library_delete),
-                        color = palette.danger,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteLibrary = null }) {
-                    Text(text = stringResource(R.string.delete_dialog_cancel), color = palette.body)
-                }
-            },
+            onDismiss = { pendingDeleteLibrary = null },
         )
     }
 }
@@ -361,6 +420,7 @@ private fun HomeHeader(
     menuContent: @Composable () -> Unit,
     onTagSelected: (String?) -> Unit,
     onLibrarySelected: (Long?) -> Unit,
+    onManageLibraries: () -> Unit,
     onTogglePinnedFilter: () -> Unit,
     onClearFilters: () -> Unit,
 ) {
@@ -430,6 +490,13 @@ private fun HomeHeader(
             onQueryChange = onQueryChange,
         )
 
+        LibraryStrip(
+            state = state,
+            palette = palette,
+            onLibrarySelected = onLibrarySelected,
+            onManageLibraries = onManageLibraries,
+        )
+
         if (state.filterCount > 0) {
             Row(
                 modifier = Modifier
@@ -439,13 +506,6 @@ private fun HomeHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                state.selectedLibrary?.let { library ->
-                    FilterPill(
-                        text = library.name,
-                        selected = true,
-                        onClick = { onLibrarySelected(library.id) },
-                    )
-                }
                 state.selectedTag?.let { tag ->
                     FilterPill(
                         text = tag,
@@ -464,6 +524,73 @@ private fun HomeHeader(
                     text = stringResource(R.string.filter_reset),
                     selected = false,
                     onClick = onClearFilters,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryStrip(
+    state: HomeUiState,
+    palette: NotesPalette,
+    onLibrarySelected: (Long?) -> Unit,
+    onManageLibraries: () -> Unit,
+) {
+    val manageLabel = stringResource(
+        if (state.libraries.isEmpty()) R.string.library_new_title else R.string.library_manage,
+    )
+    val manageDescription = stringResource(R.string.filter_manage_library)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterPill(
+            text = stringResource(R.string.library_pill_all, state.notes.size),
+            selected = state.selectedLibraryId == null,
+            onClick = { onLibrarySelected(null) },
+        )
+        state.libraries.forEach { library ->
+            FilterPill(
+                text = stringResource(
+                    R.string.library_pill_count,
+                    library.name,
+                    state.libraryCounts[library.id] ?: 0,
+                ),
+                selected = state.selectedLibraryId == library.id,
+                onClick = { onLibrarySelected(library.id) },
+            )
+        }
+        Surface(
+            modifier = Modifier
+                .clip(ZenKitShapes.Pill)
+                .clickable(onClick = onManageLibraries)
+                .semantics { contentDescription = manageDescription },
+            shape = ZenKitShapes.Pill,
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, palette.hairline),
+            contentColor = palette.body,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppIcon(
+                    kind = AppIconKind.Library,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = palette.muted,
+                    strokeWidth = 1.8.dp,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = manageLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
                 )
             }
         }
@@ -525,7 +652,7 @@ private fun SearchField(
     val clearLabel = stringResource(R.string.search_clear)
     Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         Surface(
-            shape = NotesShapes.Pill,
+            shape = ZenKitShapes.Pill,
             color = palette.surface,
             border = BorderStroke(1.dp, palette.hairline),
         ) {
@@ -588,7 +715,11 @@ private fun SearchField(
 }
 
 @Composable
-private fun SectionHeader(state: HomeUiState, palette: NotesPalette) {
+private fun SectionHeader(
+    state: HomeUiState,
+    palette: NotesPalette,
+    onSortSelected: (NoteSort) -> Unit,
+) {
     val library = state.selectedLibrary
     val title = when {
         state.query.isNotBlank() -> stringResource(R.string.section_search_results)
@@ -602,11 +733,15 @@ private fun SectionHeader(state: HomeUiState, palette: NotesPalette) {
     } else {
         stringResource(R.string.section_count, state.visibleNotes.size)
     }
+    val density = LocalDensity.current
+    val offsetY = with(density) { 30.dp.roundToPx() }
+    val sortLabel = stringResource(R.string.sort)
+    var sortOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 2.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.Bottom,
+            .padding(start = 2.dp, end = 0.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
@@ -622,18 +757,89 @@ private fun SectionHeader(state: HomeUiState, palette: NotesPalette) {
             style = MaterialTheme.typography.labelSmall,
             color = palette.muted,
         )
+        Box {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable { sortOpen = !sortOpen }
+                    .semantics { contentDescription = sortLabel },
+                contentAlignment = Alignment.Center,
+            ) {
+                AppIcon(
+                    kind = AppIconKind.Sort,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = if (state.sort == NoteSort.UPDATED) palette.muted else palette.accent,
+                    strokeWidth = 1.8.dp,
+                )
+            }
+            if (sortOpen) {
+                Popup(
+                    alignment = Alignment.TopEnd,
+                    offset = IntOffset(0, offsetY),
+                    onDismissRequest = { sortOpen = false },
+                    properties = PopupProperties(focusable = true),
+                ) {
+                    PopupMenuSurface(modifier = Modifier.width(160.dp)) {
+                        SortMenuItem(
+                            text = stringResource(R.string.sort_updated),
+                            selected = state.sort == NoteSort.UPDATED,
+                            palette = palette,
+                            onClick = {
+                                sortOpen = false
+                                onSortSelected(NoteSort.UPDATED)
+                            },
+                        )
+                        SortMenuItem(
+                            text = stringResource(R.string.sort_created),
+                            selected = state.sort == NoteSort.CREATED,
+                            palette = palette,
+                            onClick = {
+                                sortOpen = false
+                                onSortSelected(NoteSort.CREATED)
+                            },
+                        )
+                        SortMenuItem(
+                            text = stringResource(R.string.sort_title),
+                            selected = state.sort == NoteSort.TITLE,
+                            palette = palette,
+                            onClick = {
+                                sortOpen = false
+                                onSortSelected(NoteSort.TITLE)
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun SortMenuItem(
+    text: String,
+    selected: Boolean,
+    palette: NotesPalette,
+    onClick: () -> Unit,
+) {
+    PopupMenuItem(
+        text = text,
+        icon = if (selected) AppIconKind.Check else null,
+        tint = if (selected) palette.accent else palette.text,
+        onClick = onClick,
+    )
 }
 
 @Composable
 private fun NewNoteFab(label: String, palette: NotesPalette, onClick: () -> Unit) {
     Surface(
-        shape = NotesShapes.Pill,
+        shape = ZenKitShapes.Pill,
         color = palette.accent,
         contentColor = palette.onAccent,
         shadowElevation = 8.dp,
         modifier = Modifier
-            .clip(NotesShapes.Pill)
+            .clip(ZenKitShapes.Pill)
             .clickable(onClick = onClick),
     ) {
         Row(
@@ -665,6 +871,8 @@ private fun NoteCardMenu(
     onToggleMenu: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePin: () -> Unit,
+    onMoveToLibrary: () -> Unit,
+    onRemoveFromLibrary: () -> Unit,
     onMoveToTrash: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -694,7 +902,7 @@ private fun NoteCardMenu(
                 onDismissRequest = onDismiss,
                 properties = PopupProperties(focusable = true),
             ) {
-                PopupMenuSurface(modifier = Modifier.width(170.dp)) {
+                PopupMenuSurface(modifier = Modifier.width(178.dp)) {
                     PopupMenuItem(
                         text = stringResource(if (note.pinned) R.string.note_unpin else R.string.note_pin),
                         icon = if (note.pinned) AppIconKind.PinFilled else AppIconKind.Pin,
@@ -704,6 +912,26 @@ private fun NoteCardMenu(
                             onTogglePin()
                         },
                     )
+                    PopupMenuItem(
+                        text = stringResource(R.string.note_move_library),
+                        icon = AppIconKind.Library,
+                        tint = palette.text,
+                        onClick = {
+                            onDismiss()
+                            onMoveToLibrary()
+                        },
+                    )
+                    if (note.libraryId != null) {
+                        PopupMenuItem(
+                            text = stringResource(R.string.note_remove_library),
+                            icon = AppIconKind.Close,
+                            tint = palette.text,
+                            onClick = {
+                                onDismiss()
+                                onRemoveFromLibrary()
+                            },
+                        )
+                    }
                     PopupMenuItem(
                         text = stringResource(R.string.note_move_trash),
                         icon = AppIconKind.Trash,
@@ -720,13 +948,51 @@ private fun NoteCardMenu(
 }
 
 @Composable
+private fun LibraryBadge(
+    name: String,
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = 118.dp,
+) {
+    val palette = LocalNotesPalette.current
+    Surface(
+        modifier = modifier.widthIn(max = maxWidth),
+        shape = ZenKitShapes.Pill,
+        color = palette.surfaceAlt,
+        contentColor = palette.body,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppIcon(
+                kind = AppIconKind.Library,
+                contentDescription = null,
+                modifier = Modifier.size(10.dp),
+                tint = palette.muted,
+                strokeWidth = 1.8.dp,
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = name,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ListNoteCard(
     note: Note,
+    libraryName: String?,
     palette: NotesPalette,
     nowMillis: Long,
     zone: ZoneId,
     onOpen: () -> Unit,
     onTogglePin: () -> Unit,
+    onMoveToLibrary: () -> Unit,
+    onRemoveFromLibrary: () -> Unit,
     onMoveToTrash: () -> Unit,
 ) {
     var menuOpen by remember(note.id) { mutableStateOf(false) }
@@ -789,6 +1055,10 @@ private fun ListNoteCard(
                         Spacer(Modifier.width(6.dp))
                         TagPill(text = tag)
                     }
+                    if (libraryName != null) {
+                        Spacer(Modifier.width(6.dp))
+                        LibraryBadge(name = libraryName)
+                    }
                 }
             }
             NoteCardMenu(
@@ -798,6 +1068,8 @@ private fun ListNoteCard(
                 onToggleMenu = { menuOpen = !menuOpen },
                 onDismiss = { menuOpen = false },
                 onTogglePin = onTogglePin,
+                onMoveToLibrary = onMoveToLibrary,
+                onRemoveFromLibrary = onRemoveFromLibrary,
                 onMoveToTrash = onMoveToTrash,
             )
         }
@@ -807,12 +1079,15 @@ private fun ListNoteCard(
 @Composable
 private fun GridNoteCard(
     note: Note,
+    libraryName: String?,
     palette: NotesPalette,
     nowMillis: Long,
     zone: ZoneId,
     imageStore: ImageStore,
     onOpen: () -> Unit,
     onTogglePin: () -> Unit,
+    onMoveToLibrary: () -> Unit,
+    onRemoveFromLibrary: () -> Unit,
     onMoveToTrash: () -> Unit,
 ) {
     var menuOpen by remember(note.id) { mutableStateOf(false) }
@@ -857,6 +1132,8 @@ private fun GridNoteCard(
                         onToggleMenu = { menuOpen = !menuOpen },
                         onDismiss = { menuOpen = false },
                         onTogglePin = onTogglePin,
+                        onMoveToLibrary = onMoveToLibrary,
+                        onRemoveFromLibrary = onRemoveFromLibrary,
                         onMoveToTrash = onMoveToTrash,
                     )
                 }
@@ -898,6 +1175,10 @@ private fun GridNoteCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         note.tags.take(2).forEach { tag -> TagPill(text = tag) }
                     }
+                }
+                if (libraryName != null) {
+                    Spacer(Modifier.height(6.dp))
+                    LibraryBadge(name = libraryName, modifier = Modifier.padding(end = 8.dp))
                 }
             }
         }
@@ -943,7 +1224,8 @@ private fun NoteThumbnail(name: String, imageStore: ImageStore, palette: NotesPa
 private fun FilterSheet(
     state: HomeUiState,
     palette: NotesPalette,
-    onLibrarySelected: (Long?) -> Unit,
+    onSelectLibrary: (Long?) -> Unit,
+    onManageLibraries: () -> Unit,
     onTagSelected: (String?) -> Unit,
     onTogglePinnedFilter: () -> Unit,
     onClearFilters: () -> Unit,
@@ -975,26 +1257,40 @@ private fun FilterSheet(
                     )
                 }
             }
-            Text(
-                text = stringResource(R.string.filter_library),
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.muted,
-            )
-            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.filter_library),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted,
+                )
+                TextButton(onClick = onManageLibraries) {
+                    Text(
+                        text = stringResource(R.string.filter_manage_library),
+                        color = palette.accent,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterPill(
-                    text = stringResource(R.string.tag_all),
+                    text = stringResource(R.string.library_pill_all, state.notes.size),
                     selected = state.selectedLibraryId == null,
-                    onClick = { onLibrarySelected(null) },
+                    onClick = { onSelectLibrary(null) },
                 )
                 state.libraries.forEach { library ->
                     FilterPill(
-                        text = library.name,
+                        text = stringResource(
+                            R.string.library_pill_count,
+                            library.name,
+                            state.libraryCounts[library.id] ?: 0,
+                        ),
                         selected = state.selectedLibraryId == library.id,
-                        onClick = { onLibrarySelected(library.id) },
+                        onClick = { onSelectLibrary(library.id) },
                     )
                 }
             }
@@ -1051,9 +1347,9 @@ private fun FilterSheet(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(NotesShapes.Pill)
+                    .clip(ZenKitShapes.Pill)
                     .clickable(onClick = onDismiss),
-                shape = NotesShapes.Pill,
+                shape = ZenKitShapes.Pill,
                 color = palette.accent,
                 contentColor = palette.onAccent,
             ) {
@@ -1073,13 +1369,19 @@ private fun FilterSheet(
 @Composable
 private fun LibrarySheet(
     libraries: List<Library>,
+    counts: Map<Long, Int>,
+    selectedLibraryId: Long?,
     palette: NotesPalette,
     onCreate: (String) -> Unit,
+    onSelect: (Long) -> Unit,
+    onRename: (Library) -> Unit,
     onRequestDelete: (Library) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
+    val renameLabel = stringResource(R.string.library_rename_action, "%s")
     val libraryDeleteLabel = stringResource(R.string.library_delete_action, "%s")
+    val enterLabel = stringResource(R.string.library_enter, "%s")
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = palette.surface,
@@ -1101,7 +1403,7 @@ private fun LibrarySheet(
                 val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
                 BasicTextField(
                     value = name,
-                    onValueChange = { name = it.replace("\n", "").take(24) },
+                    onValueChange = { raw -> name = LibraryRules.clean(raw.replace("\n", "")) },
                     modifier = Modifier
                         .weight(1f)
                         .clip(NotesShapes.Control)
@@ -1126,15 +1428,15 @@ private fun LibrarySheet(
                 Spacer(Modifier.width(8.dp))
                 Surface(
                     modifier = Modifier
-                        .clip(NotesShapes.Pill)
+                        .clip(ZenKitShapes.Pill)
                         .clickable(enabled = name.isNotBlank()) {
-                            val clean = name.trim()
+                            val clean = LibraryRules.clean(name)
                             if (clean.isNotEmpty()) {
                                 onCreate(clean)
                                 name = ""
                             }
                         },
-                    shape = NotesShapes.Pill,
+                    shape = ZenKitShapes.Pill,
                     color = if (name.isNotBlank()) palette.accent else palette.surfaceAlt,
                     contentColor = if (name.isNotBlank()) palette.onAccent else palette.muted,
                 ) {
@@ -1153,50 +1455,87 @@ private fun LibrarySheet(
                     color = palette.muted,
                 )
             } else {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
                     libraries.forEach { library ->
-                        Row(
+                        val selected = library.id == selectedLibraryId
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                                 .clip(NotesShapes.Control)
-                                .background(palette.surfaceAlt)
-                                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .clickable { onSelect(library.id) }
+                                .semantics { contentDescription = enterLabel.format(library.name) },
+                            shape = NotesShapes.Control,
+                            color = if (selected) palette.accentSoft else palette.surfaceAlt,
                         ) {
-                            AppIcon(
-                                kind = AppIconKind.Library,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp),
-                                tint = palette.accent,
-                                strokeWidth = 1.9.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = library.name,
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onRequestDelete(library) }
-                                    .semantics {
-                                        contentDescription = libraryDeleteLabel.format(library.name)
-                                    },
-                                contentAlignment = Alignment.Center,
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 AppIcon(
-                                    kind = AppIconKind.Trash,
+                                    kind = AppIconKind.Library,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = palette.danger,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = if (selected) palette.onAccentSoft else palette.accent,
                                     strokeWidth = 1.9.dp,
                                 )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = library.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (selected) palette.onAccentSoft else palette.text,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.library_note_count, counts[library.id] ?: 0),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) palette.onAccentSoft else palette.muted,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onRename(library) }
+                                        .semantics {
+                                            contentDescription = renameLabel.format(library.name)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AppIcon(
+                                        kind = AppIconKind.Edit,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                        tint = if (selected) palette.onAccentSoft else palette.body,
+                                        strokeWidth = 1.9.dp,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onRequestDelete(library) }
+                                        .semantics {
+                                            contentDescription = libraryDeleteLabel.format(library.name)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AppIcon(
+                                        kind = AppIconKind.Trash,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = palette.danger,
+                                        strokeWidth = 1.9.dp,
+                                    )
+                                }
                             }
                         }
                     }

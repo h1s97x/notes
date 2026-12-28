@@ -18,9 +18,12 @@ import com.zenkit.notes.domain.FontSizeOption
 import com.zenkit.notes.domain.InlineFormat
 import com.zenkit.notes.domain.InlineRange
 import com.zenkit.notes.domain.Library
+import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteDraftPolicy
 import com.zenkit.notes.domain.NoteSearch
+import com.zenkit.notes.domain.NoteSort
+import com.zenkit.notes.domain.NoteSorter
 import com.zenkit.notes.domain.NotesSettings
 import com.zenkit.notes.domain.SlashCommand
 import com.zenkit.notes.domain.SlashCommands
@@ -57,18 +60,20 @@ data class HomeUiState(
     val visibleNotes: List<Note> = emptyList(),
     val allTags: List<String> = emptyList(),
     val libraries: List<Library> = emptyList(),
+    val libraryCounts: Map<Long, Int> = emptyMap(),
     val trashCount: Int = 0,
     val query: String = "",
     val selectedTag: String? = null,
     val selectedLibraryId: Long? = null,
     val onlyPinned: Boolean = false,
     val layout: HomeLayout = HomeLayout.LIST,
+    val sort: NoteSort = NoteSort.UPDATED,
     val isLoading: Boolean = true,
 ) {
     val isFiltering: Boolean
         get() = query.isNotBlank() || selectedTag != null || selectedLibraryId != null || onlyPinned
     val filterCount: Int
-        get() = (if (selectedTag != null) 1 else 0) + (if (selectedLibraryId != null) 1 else 0) + (if (onlyPinned) 1 else 0)
+        get() = (if (selectedTag != null) 1 else 0) + (if (onlyPinned) 1 else 0)
     val selectedLibrary: Library?
         get() = libraries.firstOrNull { it.id == selectedLibraryId }
 }
@@ -143,6 +148,9 @@ sealed interface NotesEvent {
     data object ImageAddFailed : NotesEvent
     data object LibrarySaved : NotesEvent
     data object LibraryDeleted : NotesEvent
+    data class LibraryExists(val name: String) : NotesEvent
+    data class LibraryRenamed(val name: String) : NotesEvent
+    data class NoteLibraryChanged(val libraryName: String?) : NotesEvent
     data class BackupExported(val noteCount: Int) : NotesEvent
     data class BackupImported(val notes: Int, val libraries: Int, val skipped: Int) : NotesEvent
     data object BackupImportFailed : NotesEvent
@@ -171,9 +179,10 @@ class NotesViewModel(
     private val selectedLibraryId = MutableStateFlow<Long?>(null)
     private val onlyPinned = MutableStateFlow(false)
     private val layout = MutableStateFlow(HomeLayout.LIST)
+    private val sortMode = MutableStateFlow(NoteSort.UPDATED)
 
-    private val filterFlow = combine(selectedTag, selectedLibraryId, onlyPinned, layout) { tag, library, pinned, layoutMode ->
-        FilterValues(tag, library, pinned, layoutMode)
+    private val filterFlow = combine(selectedTag, selectedLibraryId, onlyPinned, layout, sortMode) { tag, library, pinned, layoutMode, sort ->
+        FilterValues(tag, library, pinned, layoutMode, sort)
     }
 
     val homeState: StateFlow<HomeUiState> = combine(
@@ -190,15 +199,20 @@ class NotesViewModel(
         val effectiveLibrary = f.libraryId?.takeIf { id -> libraries.any { it.id == id } }
         HomeUiState(
             notes = notes,
-            visibleNotes = NoteSearch.filter(notes, currentQuery, effectiveTag, effectiveLibrary, f.onlyPinned),
+            visibleNotes = NoteSorter.sorted(
+                NoteSearch.filter(notes, currentQuery, effectiveTag, effectiveLibrary, f.onlyPinned),
+                f.sort,
+            ),
             allTags = tags,
             libraries = libraries,
+            libraryCounts = notes.mapNotNull { it.libraryId }.groupingBy { it }.eachCount(),
             trashCount = trash.size,
             query = currentQuery,
             selectedTag = effectiveTag,
             selectedLibraryId = effectiveLibrary,
             onlyPinned = f.onlyPinned,
             layout = f.layout,
+            sort = f.sort,
             isLoading = false,
         )
     }.stateIn(
@@ -244,6 +258,7 @@ class NotesViewModel(
         val libraryId: Long?,
         val onlyPinned: Boolean,
         val layout: HomeLayout,
+        val sort: NoteSort,
     )
 
     // ---- Navigation & home filters ----
@@ -278,6 +293,15 @@ class NotesViewModel(
             libraryId == selectedLibraryId.value -> null
             else -> libraryId
         }
+    }
+
+    /** Explicitly switches to a library (or all notes when null), without toggling. */
+    fun selectLibrary(libraryId: Long?) {
+        selectedLibraryId.value = libraryId
+    }
+
+    fun onSortSelected(sort: NoteSort) {
+        sortMode.value = sort
     }
 
     fun onTogglePinnedFilter() {
@@ -359,12 +383,36 @@ class NotesViewModel(
     }
 
     fun createLibrary(name: String) {
-        val clean = name.trim()
+        val clean = LibraryRules.clean(name)
         if (clean.isEmpty()) return
         viewModelScope.launch {
             persistMutex.withLock {
+                val all = runCatching { store.allLibraries() }.getOrDefault(emptyList())
+                if (LibraryRules.isDuplicate(clean, all)) {
+                    _events.tryEmit(NotesEvent.LibraryExists(clean))
+                    return@withLock
+                }
                 if (runCatching { store.saveLibrary(clean) }.isSuccess) {
                     _events.tryEmit(NotesEvent.LibrarySaved)
+                }
+            }
+        }
+    }
+
+    fun renameLibrary(id: Long, name: String) {
+        val clean = LibraryRules.clean(name)
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                val all = runCatching { store.allLibraries() }.getOrDefault(emptyList())
+                val current = all.firstOrNull { it.id == id } ?: return@withLock
+                if (current.name == clean) return@withLock
+                if (LibraryRules.isDuplicate(clean, all, excludeId = id)) {
+                    _events.tryEmit(NotesEvent.LibraryExists(clean))
+                    return@withLock
+                }
+                if (runCatching { store.renameLibrary(id, clean) }.getOrDefault(false)) {
+                    _events.tryEmit(NotesEvent.LibraryRenamed(clean))
                 }
             }
         }
@@ -376,6 +424,39 @@ class NotesViewModel(
                 if (runCatching { store.deleteLibrary(id) }.isSuccess) {
                     if (selectedLibraryId.value == id) selectedLibraryId.value = null
                     _events.tryEmit(NotesEvent.LibraryDeleted)
+                }
+            }
+        }
+    }
+
+    /** Moves an existing note into [libraryId] (or out of any library when null) without touching its updatedAt. */
+    fun moveNoteToLibrary(note: Note, libraryId: Long?) {
+        if (note.libraryId == libraryId) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                val libraryName = if (libraryId == null) {
+                    null
+                } else {
+                    val found = runCatching { store.allLibraries().firstOrNull { it.id == libraryId } }.getOrNull()
+                        ?: return@withLock
+                    found.name
+                }
+                if (runCatching { store.save(note.copy(libraryId = libraryId)) }.isSuccess) {
+                    _events.tryEmit(NotesEvent.NoteLibraryChanged(libraryName))
+                }
+            }
+        }
+    }
+
+    /** Creates a library if needed and moves [note] into it in one step. */
+    fun moveNoteToNewLibrary(note: Note, name: String) {
+        val clean = LibraryRules.clean(name)
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                val library = runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@withLock
+                if (runCatching { store.save(note.copy(libraryId = library.id)) }.isSuccess) {
+                    _events.tryEmit(NotesEvent.NoteLibraryChanged(library.name))
                 }
             }
         }
@@ -469,9 +550,11 @@ class NotesViewModel(
     fun openNewNote() {
         if (_editorState.value != null) return
         resetHistory()
+        // New notes created while browsing a library land directly in that library.
         _editorState.value = EditorUiState(
             sessionId = ++sessionCounter,
             blocks = listOf(Block(id = 1L)),
+            libraryId = selectedLibraryId.value,
             isLoading = false,
         )
     }
@@ -979,9 +1062,17 @@ class NotesViewModel(
     }
 
     fun createLibraryForEditor(name: String) {
-        val clean = name.trim()
+        val clean = LibraryRules.clean(name)
         if (clean.isEmpty()) return
         viewModelScope.launch {
+            val existing = runCatching {
+                store.allLibraries().firstOrNull { it.name.trim().equals(clean, ignoreCase = true) }
+            }.getOrNull()
+            if (existing != null) {
+                if (_editorState.value != null) setEditorLibrary(existing.id)
+                _events.tryEmit(NotesEvent.LibraryExists(existing.name))
+                return@launch
+            }
             val library = runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@launch
             if (_editorState.value != null) {
                 setEditorLibrary(library.id)

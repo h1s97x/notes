@@ -83,6 +83,11 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                 NotesEvent.ImageAddFailed -> context.getString(R.string.image_pick_failed)
                 NotesEvent.LibrarySaved -> context.getString(R.string.library_saved)
                 NotesEvent.LibraryDeleted -> context.getString(R.string.library_deleted)
+                is NotesEvent.LibraryExists -> context.getString(R.string.library_exists, event.name)
+                is NotesEvent.LibraryRenamed -> context.getString(R.string.library_renamed)
+                is NotesEvent.NoteLibraryChanged ->
+                    event.libraryName?.let { context.getString(R.string.library_moved_snackbar, it) }
+                        ?: context.getString(R.string.library_removed_snackbar)
                 NotesEvent.ExportFailed -> context.getString(R.string.export_failed)
                 is NotesEvent.ExportDone -> when {
                     !event.truncated -> context.getString(R.string.export_success)
@@ -120,6 +125,7 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
             state = editor,
             availableTags = homeState.allTags,
             libraries = homeState.libraries,
+            libraryCounts = homeState.libraryCounts,
             gestureGuard = settings.gestureGuard,
             autoSave = settings.autoSave,
             imageStore = imageStore,
@@ -135,6 +141,8 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                 onQueryChange = viewModel::onQueryChange,
                 onTagSelected = viewModel::onTagSelected,
                 onLibrarySelected = viewModel::onLibrarySelected,
+                onSelectLibrary = viewModel::selectLibrary,
+                onSortSelected = viewModel::onSortSelected,
                 onTogglePinnedFilter = viewModel::onTogglePinnedFilter,
                 onClearFilters = viewModel::onClearFilters,
                 onLayoutToggle = viewModel::onLayoutToggle,
@@ -147,7 +155,10 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                 onExportBackup = onExportBackup,
                 onImportBackup = onImportBackup,
                 onCreateLibrary = viewModel::createLibrary,
+                onRenameLibrary = viewModel::renameLibrary,
                 onDeleteLibrary = viewModel::deleteLibrary,
+                onMoveNoteToLibrary = viewModel::moveNoteToLibrary,
+                onMoveNoteToNewLibrary = viewModel::moveNoteToNewLibrary,
             )
             AppScreen.TRASH -> TrashScreen(
                 notes = trashState,

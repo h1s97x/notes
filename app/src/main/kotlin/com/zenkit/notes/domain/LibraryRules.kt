@@ -1,0 +1,23 @@
+package com.zenkit.notes.domain
+
+import java.util.Locale
+
+/** Naming rules for note libraries (笔记库), shared by persistence and UI validation. */
+object LibraryRules {
+    const val NAME_MAX_LENGTH = 24
+
+    /** Strips line breaks, trims and caps the length so stored names and UI input always agree. */
+    fun clean(name: String): String = name.replace("\r\n", " ").replace("\n", " ").replace("\r", " ").trim().take(NAME_MAX_LENGTH)
+
+    fun isValid(name: String): Boolean = clean(name).isNotEmpty()
+
+    /**
+     * True when [name] is already used by another library (case-insensitive).
+     * [excludeId] lets a library keep its own name while being renamed.
+     */
+    fun isDuplicate(name: String, libraries: List<Library>, excludeId: Long? = null): Boolean {
+        val target = clean(name).lowercase(Locale.ROOT)
+        if (target.isEmpty()) return false
+        return libraries.any { it.id != excludeId && it.name.trim().lowercase(Locale.ROOT) == target }
+    }
+}

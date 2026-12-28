@@ -19,6 +19,7 @@ interface NotesStore {
     suspend fun emptyTrash()
 
     suspend fun saveLibrary(name: String): Library
+    suspend fun renameLibrary(id: Long, name: String): Boolean
     suspend fun deleteLibrary(id: Long)
 
     suspend fun allNotes(): List<Note>

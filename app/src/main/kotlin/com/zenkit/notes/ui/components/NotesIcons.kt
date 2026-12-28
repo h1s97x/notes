@@ -46,6 +46,7 @@ enum class AppIconKind {
     Library,
     Image,
     Export,
+    Sort,
 }
 
 @Composable
@@ -305,6 +306,15 @@ fun AppIcon(
                     close()
                 }
                 drawPath(funnel, tint, style = lineStyle)
+            }
+
+            AppIconKind.Sort -> {
+                drawLine(tint, pt(4f, 6.5f), pt(16f, 6.5f), stroke, StrokeCap.Round)
+                drawLine(tint, pt(4f, 12f), pt(13f, 12f), stroke, StrokeCap.Round)
+                drawLine(tint, pt(4f, 17.5f), pt(10f, 17.5f), stroke, StrokeCap.Round)
+                drawLine(tint, pt(19f, 9f), pt(19f, 18.5f), stroke, StrokeCap.Round)
+                drawLine(tint, pt(16f, 15.5f), pt(19f, 18.5f), stroke, StrokeCap.Round)
+                drawLine(tint, pt(22f, 15.5f), pt(19f, 18.5f), stroke, StrokeCap.Round)
             }
 
             AppIconKind.Settings -> {

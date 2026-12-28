@@ -193,6 +193,8 @@ fun EmptyState(
     description: String,
     modifier: Modifier = Modifier,
     icon: AppIconKind = AppIconKind.Note,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     val palette = LocalNotesPalette.current
     Column(
@@ -230,6 +232,24 @@ fun EmptyState(
             color = palette.muted,
             textAlign = TextAlign.Center,
         )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            Surface(
+                modifier = Modifier
+                    .clip(ZenKitShapes.Pill)
+                    .clickable(onClick = onAction),
+                shape = ZenKitShapes.Pill,
+                color = palette.accent,
+                contentColor = palette.onAccent,
+            ) {
+                Text(
+                    text = actionLabel,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
     }
 }
 

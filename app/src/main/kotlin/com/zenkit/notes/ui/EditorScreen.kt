@@ -98,6 +98,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
@@ -123,6 +124,7 @@ import com.zenkit.notes.ui.components.AppIconKind
 import com.zenkit.notes.ui.components.ConfirmDialog
 import com.zenkit.notes.ui.components.DeleteNoteDialog
 import com.zenkit.notes.ui.components.FilterPill
+import com.zenkit.notes.ui.components.LibraryPickerDialog
 import com.zenkit.notes.ui.components.PopupMenuItem
 import com.zenkit.notes.ui.components.PopupMenuSurface
 import com.zenkit.notes.ui.components.RemovableTagChip
@@ -142,6 +144,7 @@ fun EditorScreen(
     state: EditorUiState,
     availableTags: List<String>,
     libraries: List<Library>,
+    libraryCounts: Map<Long, Int>,
     gestureGuard: Boolean,
     autoSave: Boolean,
     imageStore: ImageStore,
@@ -353,6 +356,11 @@ fun EditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    EditorLibraryChip(
+                        library = libraries.firstOrNull { it.id == state.libraryId },
+                        palette = palette,
+                        onClick = { showLibraryDialog = true },
+                    )
                     state.tags.forEach { tag ->
                         RemovableTagChip(
                             text = tag,
@@ -518,9 +526,11 @@ fun EditorScreen(
     }
 
     if (showLibraryDialog) {
-        LibraryPickDialog(
+        LibraryPickerDialog(
+            title = stringResource(R.string.editor_library_dialog_title),
             currentId = state.libraryId,
             libraries = libraries,
+            counts = libraryCounts,
             palette = palette,
             onSelect = { id ->
                 showLibraryDialog = false
@@ -829,6 +839,45 @@ private fun AddTagChip(palette: NotesPalette, onClick: () -> Unit) {
             Text(
                 text = stringResource(R.string.editor_tag_add),
                 style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorLibraryChip(library: Library?, palette: NotesPalette, onClick: () -> Unit) {
+    val hasLibrary = library != null
+    val label = library?.name ?: stringResource(R.string.editor_library_chip)
+    val chipLabel = stringResource(R.string.editor_library_chip)
+    val description = if (library != null) "$chipLabel：${library.name}" else chipLabel
+    val fg = if (hasLibrary) palette.onAccentSoft else palette.muted
+    Surface(
+        modifier = Modifier
+            .clip(NotesShapes.Pill)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        shape = NotesShapes.Pill,
+        color = if (hasLibrary) palette.accentSoft else Color.Transparent,
+        border = if (hasLibrary) null else BorderStroke(1.dp, palette.hairline),
+        contentColor = fg,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppIcon(
+                kind = AppIconKind.Library,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = fg,
+                strokeWidth = 1.8.dp,
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -2344,129 +2393,6 @@ private fun TagEditDialog(
             }
         },
     )
-}
-
-@Composable
-private fun LibraryPickDialog(
-    currentId: Long?,
-    libraries: List<Library>,
-    palette: NotesPalette,
-    onSelect: (Long?) -> Unit,
-    onCreate: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var newName by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        shape = NotesShapes.Panel,
-        title = {
-            Text(
-                text = stringResource(R.string.editor_library_dialog_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = palette.text,
-            )
-        },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                LibraryPickRow(
-                    label = stringResource(R.string.editor_library_none),
-                    selected = currentId == null,
-                    palette = palette,
-                    onClick = { onSelect(null) },
-                )
-                libraries.forEach { library ->
-                    LibraryPickRow(
-                        label = library.name,
-                        selected = currentId == library.id,
-                        palette = palette,
-                        onClick = { onSelect(library.id) },
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BasicTextField(
-                        value = newName,
-                        onValueChange = { raw -> newName = raw.replace("\n", "").take(24) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(NotesShapes.Control)
-                            .background(palette.surfaceAlt)
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        textStyle = style,
-                        cursorBrush = SolidColor(palette.accent),
-                        decorationBox = { inner ->
-                            Box {
-                                if (newName.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.editor_add_tag),
-                                        style = style.copy(color = palette.muted.copy(alpha = 0.7f)),
-                                    )
-                                }
-                                inner()
-                            }
-                        },
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    TextButton(
-                        onClick = { if (newName.isNotBlank()) onCreate(newName.trim()) },
-                        enabled = newName.isNotBlank(),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.library_create),
-                            color = if (newName.isNotBlank()) palette.accent else palette.muted.copy(alpha = 0.5f),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = stringResource(R.string.filter_done),
-                    color = palette.accent,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        },
-    )
-}
-
-@Composable
-private fun LibraryPickRow(
-    label: String,
-    selected: Boolean,
-    palette: NotesPalette,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(NotesShapes.Block)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (selected) palette.accent else palette.text,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-        )
-        if (selected) {
-            AppIcon(
-                kind = AppIconKind.Check,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = palette.accent,
-                strokeWidth = 2.2.dp,
-            )
-        }
-    }
 }
 
 @Composable

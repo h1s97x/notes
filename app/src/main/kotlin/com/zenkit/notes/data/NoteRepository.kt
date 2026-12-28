@@ -3,6 +3,7 @@ package com.zenkit.notes.data
 import com.zenkit.notes.domain.BackupPayload
 import com.zenkit.notes.domain.ImportSummary
 import com.zenkit.notes.domain.Library
+import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteSorter
 import kotlinx.coroutines.flow.Flow
@@ -49,7 +50,7 @@ class NoteRepository(
     }
 
     override suspend fun saveLibrary(name: String): Library {
-        val clean = name.trim().take(24)
+        val clean = LibraryRules.clean(name)
         require(clean.isNotEmpty()) { "library name is blank" }
         val existing = libraryDao.findByName(clean)
         if (existing != null) return existing.toDomain()
@@ -57,6 +58,16 @@ class NoteRepository(
         val entity = LibraryEntity(name = clean, createdAt = now)
         val id = libraryDao.upsert(entity)
         return Library(id = id, name = clean, createdAt = now)
+    }
+
+    override suspend fun renameLibrary(id: Long, name: String): Boolean {
+        val clean = LibraryRules.clean(name)
+        if (clean.isEmpty()) return false
+        val all = libraryDao.getAll()
+        if (all.none { it.id == id }) return false
+        if (LibraryRules.isDuplicate(clean, all.map { it.toDomain() }, excludeId = id)) return false
+        libraryDao.rename(id, clean)
+        return true
     }
 
     override suspend fun deleteLibrary(id: Long) {
@@ -74,7 +85,7 @@ class NoteRepository(
         val libraryMap = HashMap<Long, Long>()
         var importedLibraries = 0
         for (library in payload.libraries) {
-            val name = library.name.trim().take(24)
+            val name = LibraryRules.clean(library.name)
             if (name.isEmpty()) continue
             val match = known.firstOrNull { it.name == name }
             if (match != null) {

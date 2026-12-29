@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -75,8 +76,18 @@ fun TrashScreen(
             value = System.currentTimeMillis()
         }
     }
-    var pendingPurge by remember { mutableStateOf<Note?>(null) }
+    // The purge confirmation tracks only the note id so it survives configuration changes and
+    // resolves against the latest list; loading failures close both confirmations so a stale
+    // dialog cannot pop back up once the list recovers.
+    var pendingPurgeId by rememberSaveable { mutableStateOf<Long?>(null) }
     var confirmEmpty by rememberSaveable { mutableStateOf(false) }
+    val pendingPurge = pendingPurgeId?.let { id -> notes.firstOrNull { it.id == id } }
+    LaunchedEffect(loadFailed) {
+        if (loadFailed) {
+            pendingPurgeId = null
+            confirmEmpty = false
+        }
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -157,7 +168,7 @@ fun TrashScreen(
                         nowMillis = nowMillis,
                         zone = zone,
                         onRestore = { onRestore(note) },
-                        onPurge = { pendingPurge = note },
+                        onPurge = { pendingPurgeId = note.id },
                     )
                 }
             }
@@ -170,10 +181,10 @@ fun TrashScreen(
             message = stringResource(R.string.trash_purge_dialog_message),
             confirmLabel = stringResource(R.string.trash_purge_confirm),
             onConfirm = {
-                pendingPurge = null
+                pendingPurgeId = null
                 onPurge(note)
             },
-            onDismiss = { pendingPurge = null },
+            onDismiss = { pendingPurgeId = null },
         )
     }
 

@@ -771,7 +771,7 @@ private fun SectionHeader(
     val density = LocalDensity.current
     val offsetY = with(density) { 30.dp.roundToPx() }
     val sortLabel = stringResource(R.string.sort)
-    var sortOpen by remember { mutableStateOf(false) }
+    var sortOpen by rememberSaveable { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()

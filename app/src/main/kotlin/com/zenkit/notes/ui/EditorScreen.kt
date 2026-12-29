@@ -67,7 +67,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -149,6 +148,7 @@ import com.zenkit.notes.ui.components.NotesSnackbarHost
 import com.zenkit.notes.ui.components.PopupMenuItem
 import com.zenkit.notes.ui.components.PopupMenuSurface
 import com.zenkit.notes.ui.components.RemovableTagChip
+import com.zenkit.notes.ui.components.TextFieldValueSaver
 import com.zenkit.notes.ui.components.noteTimeText
 import com.zenkit.notes.ui.components.pressable
 import com.zenkit.notes.ui.theme.LocalNotesPalette
@@ -620,12 +620,6 @@ fun EditorScreen(
 
 private const val TITLE_FOCUS_ID = -1L
 private const val MAX_BLOCK_TEXT = 20_000
-
-/** Keeps a text field's text, cursor and selection across configuration changes. */
-private val TextFieldValueSaver = listSaver<TextFieldValue, Any>(
-    save = { listOf<Any>(it.text, it.selection.start, it.selection.end) },
-    restore = { TextFieldValue(it[0] as String, TextRange(it[1] as Int, it[2] as Int)) },
-)
 
 // ---- Top bar ----
 

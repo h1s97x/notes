@@ -22,7 +22,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -204,7 +203,7 @@ fun LibraryNameDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var value by remember(initial) {
+    var value by rememberSaveable(initial, stateSaver = TextFieldValueSaver) {
         mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length)))
     }
     val clean = LibraryRules.clean(value.text)

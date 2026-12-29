@@ -138,11 +138,18 @@ fun HomeScreen(
     var showMenu by rememberSaveable { mutableStateOf(false) }
     var showFilterSheet by rememberSaveable { mutableStateOf(false) }
     var showLibrarySheet by rememberSaveable { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<Note?>(null) }
-    var pendingDeleteLibrary by remember { mutableStateOf<Library?>(null) }
-    var pendingRenameLibrary by remember { mutableStateOf<Library?>(null) }
-    var movingNote by remember { mutableStateOf<Note?>(null) }
+    // Only IDs are saved across configuration changes; the dialogs resolve the latest objects
+    // from [state] so an open picker / confirmation survives rotation or resizing.
+    var pendingDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeleteLibraryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingRenameLibraryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var movingNoteId by rememberSaveable { mutableStateOf<Long?>(null) }
     val librariesById = remember(state.libraries) { state.libraries.associateBy { it.id } }
+    val notesById = remember(state.notes) { state.notes.associateBy { it.id } }
+    val pendingDelete = pendingDeleteId?.let { notesById[it] }
+    val pendingDeleteLibrary = pendingDeleteLibraryId?.let { librariesById[it] }
+    val pendingRenameLibrary = pendingRenameLibraryId?.let { librariesById[it] }
+    val movingNote = movingNoteId?.let { notesById[it] }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -305,9 +312,9 @@ fun HomeScreen(
                                 imageStore = imageStore,
                                 onOpen = { onOpenNote(note.id) },
                                 onTogglePin = { onTogglePin(note) },
-                                onMoveToLibrary = { movingNote = note },
+                                onMoveToLibrary = { movingNoteId = note.id },
                                 onRemoveFromLibrary = { onMoveNoteToLibrary(note, null) },
-                                onMoveToTrash = { pendingDelete = note },
+                                onMoveToTrash = { pendingDeleteId = note.id },
                             )
                         } else {
                             ListNoteCard(
@@ -319,9 +326,9 @@ fun HomeScreen(
                                 zone = zone,
                                 onOpen = { onOpenNote(note.id) },
                                 onTogglePin = { onTogglePin(note) },
-                                onMoveToLibrary = { movingNote = note },
+                                onMoveToLibrary = { movingNoteId = note.id },
                                 onRemoveFromLibrary = { onMoveNoteToLibrary(note, null) },
-                                onMoveToTrash = { pendingDelete = note },
+                                onMoveToTrash = { pendingDeleteId = note.id },
                             )
                         }
                     }
@@ -360,11 +367,11 @@ fun HomeScreen(
             // Close the sheet before opening a dialog so the result snackbar is visible afterwards.
             onRename = {
                 showLibrarySheet = false
-                pendingRenameLibrary = it
+                pendingRenameLibraryId = it.id
             },
             onRequestDelete = {
                 showLibrarySheet = false
-                pendingDeleteLibrary = it
+                pendingDeleteLibraryId = it.id
             },
             onDismiss = { showLibrarySheet = false },
         )
@@ -378,14 +385,14 @@ fun HomeScreen(
             counts = state.libraryCounts,
             palette = palette,
             onSelect = { id ->
-                movingNote = null
+                movingNoteId = null
                 onMoveNoteToLibrary(note, id)
             },
             onCreate = { name ->
-                movingNote = null
+                movingNoteId = null
                 onMoveNoteToNewLibrary(note, name)
             },
-            onDismiss = { movingNote = null },
+            onDismiss = { movingNoteId = null },
         )
     }
 
@@ -399,20 +406,20 @@ fun HomeScreen(
                 LibraryRules.isDuplicate(candidate, state.libraries, excludeId = library.id)
             },
             onConfirm = { newName ->
-                pendingRenameLibrary = null
+                pendingRenameLibraryId = null
                 onRenameLibrary(library.id, newName)
             },
-            onDismiss = { pendingRenameLibrary = null },
+            onDismiss = { pendingRenameLibraryId = null },
         )
     }
 
     pendingDelete?.let { note ->
         DeleteNoteDialog(
             onConfirm = {
-                pendingDelete = null
+                pendingDeleteId = null
                 onMoveToTrash(note)
             },
-            onDismiss = { pendingDelete = null },
+            onDismiss = { pendingDeleteId = null },
         )
     }
 
@@ -426,10 +433,10 @@ fun HomeScreen(
             ),
             confirmLabel = stringResource(R.string.library_delete),
             onConfirm = {
-                pendingDeleteLibrary = null
+                pendingDeleteLibraryId = null
                 onDeleteLibrary(library.id)
             },
-            onDismiss = { pendingDeleteLibrary = null },
+            onDismiss = { pendingDeleteLibraryId = null },
         )
     }
 }
@@ -1413,7 +1420,7 @@ private fun LibrarySheet(
     onDismiss: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
-    var createError by remember { mutableStateOf<String?>(null) }
+    var createError by rememberSaveable { mutableStateOf("") }
     val renameLabel = stringResource(R.string.library_rename_action, "%s")
     val libraryDeleteLabel = stringResource(R.string.library_delete_action, "%s")
     val enterLabel = stringResource(R.string.library_enter, "%s")
@@ -1436,7 +1443,7 @@ private fun LibrarySheet(
                     value = name,
                     onValueChange = { raw ->
                         name = LibraryRules.limitInput(raw)
-                        createError = null
+                        createError = ""
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -1471,7 +1478,7 @@ private fun LibrarySheet(
                                 } else {
                                     onCreate(clean)
                                     name = ""
-                                    createError = null
+                                    createError = ""
                                 }
                             }
                         },
@@ -1486,10 +1493,10 @@ private fun LibrarySheet(
                     )
                 }
             }
-            createError?.let { duplicateName ->
+            if (createError.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = stringResource(R.string.library_exists, duplicateName),
+                    text = stringResource(R.string.library_exists, createError),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.danger,
                 )

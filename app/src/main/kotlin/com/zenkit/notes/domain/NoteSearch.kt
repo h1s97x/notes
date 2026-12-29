@@ -3,7 +3,18 @@ package com.zenkit.notes.domain
 import java.util.Locale
 
 object NoteSearch {
+    /** Upper bound for the home search query, counted in Unicode code points. */
+    const val MAX_QUERY_LENGTH = 100
+
     private val whitespace = Regex("[\\s\\u3000]+")
+
+    /**
+     * Single place that normalizes raw search input for both the text field and the view model:
+     * newlines collapse to spaces and the query never exceeds [MAX_QUERY_LENGTH] code points so an
+     * emoji on the boundary is never cut in half.
+     */
+    fun limitQuery(raw: String): String =
+        TextUtil.takeCodePoints(raw.replace("\n", " "), MAX_QUERY_LENGTH)
 
     fun filter(
         notes: List<Note>,

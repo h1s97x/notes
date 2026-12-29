@@ -389,7 +389,7 @@ class NotesViewModel(
     }
 
     fun onQueryChange(value: String) {
-        val next = TextUtil.takeCodePoints(value, 100)
+        val next = NoteSearch.limitQuery(value)
         val current = queryState.value
         if (current.input == next) return
         queryState.value = current.copy(input = next)

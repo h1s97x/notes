@@ -75,9 +75,9 @@ import com.zenkit.notes.domain.Blocks
 import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Note
+import com.zenkit.notes.domain.NoteSearch
 import com.zenkit.notes.domain.NoteSort
 import com.zenkit.notes.domain.NoteText
-import com.zenkit.notes.domain.TextUtil
 import com.zenkit.notes.ui.components.AppIcon
 import com.zenkit.notes.ui.components.AppIconKind
 import com.zenkit.notes.ui.components.ConfirmDialog
@@ -723,7 +723,7 @@ private fun SearchField(
                 BasicTextField(
                     value = value,
                     onValueChange = { raw ->
-                        val limited = TextUtil.takeCodePoints(raw.text.replace("\n", " "), 60)
+                        val limited = NoteSearch.limitQuery(raw.text)
                         val next = if (limited != raw.text) {
                             raw.copy(
                                 text = limited,

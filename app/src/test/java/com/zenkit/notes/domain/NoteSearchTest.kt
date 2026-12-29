@@ -2,6 +2,7 @@ package com.zenkit.notes.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class NoteSearchTest {
@@ -140,5 +141,41 @@ class NoteSearchTest {
 
         assertTrue(NoteSearch.filter(notes, "隐藏", null).isEmpty())
         assertEquals(1, NoteSearch.filter(notes, "正文", null).size)
+    }
+
+    @Test
+    fun `limitQuery keeps short input and turns newlines into spaces`() {
+        assertEquals("周末 牛奶", NoteSearch.limitQuery("周末\n牛奶"))
+        assertEquals("  前后空格保留  ", NoteSearch.limitQuery("  前后空格保留  "))
+        assertEquals("", NoteSearch.limitQuery(""))
+    }
+
+    @Test
+    fun `limitQuery truncates long input at one hundred code points without splitting emoji`() {
+        val exact = "a".repeat(NoteSearch.MAX_QUERY_LENGTH)
+        assertEquals(exact, NoteSearch.limitQuery(exact))
+        assertEquals(exact, NoteSearch.limitQuery(exact + "b"))
+
+        // 99 plain characters followed by emoji: the emoji is the 100th code point and stays whole.
+        val withEmoji = "a".repeat(NoteSearch.MAX_QUERY_LENGTH - 1) + "😀tail"
+        val limited = NoteSearch.limitQuery(withEmoji)
+        assertEquals("a".repeat(NoteSearch.MAX_QUERY_LENGTH - 1) + "😀", limited)
+        assertEquals(NoteSearch.MAX_QUERY_LENGTH, limited.codePointCount(0, limited.length))
+        assertFalse(limited.last().isHighSurrogate())
+
+        // A newline-heavy query is normalized before the length check so the cap still holds.
+        val padded = "\n".repeat(150) + "a".repeat(150)
+        val normalized = NoteSearch.limitQuery(padded)
+        assertEquals(NoteSearch.MAX_QUERY_LENGTH, normalized.codePointCount(0, normalized.length))
+        assertTrue('\n' !in normalized)
+    }
+
+    @Test
+    fun `limitQuery never leaves an unpaired high surrogate`() {
+        val query = "😀".repeat(NoteSearch.MAX_QUERY_LENGTH + 5)
+        val limited = NoteSearch.limitQuery(query)
+
+        assertEquals("😀".repeat(NoteSearch.MAX_QUERY_LENGTH), limited)
+        assertEquals(NoteSearch.MAX_QUERY_LENGTH * 2, limited.length)
     }
 }

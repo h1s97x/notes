@@ -60,6 +60,28 @@ class TableDataTest {
     }
 
     @Test
+    fun `ragged tables keep every remaining column editable`() {
+        val ragged = TableData(listOf(listOf("a", "b", "c"), listOf("d")))
+
+        val deletedMiddle = ragged.deleteColumn(1)
+        assertEquals(listOf(listOf("a", "c"), listOf("d")), deletedMiddle.rows)
+        assertEquals(2, deletedMiddle.columnCount)
+        val deletedLast = ragged.deleteColumn(2)
+        assertEquals(listOf(listOf("a", "b"), listOf("d")), deletedLast.rows)
+        assertEquals(2, deletedLast.columnCount)
+        // Deleting a column missing from the short row leaves that row untouched.
+        assertEquals(listOf(listOf("a", "b"), listOf("d")), ragged.deleteColumn(2).rows)
+
+        val grown = ragged.addColumn()
+        assertEquals(listOf(listOf("a", "b", "c", ""), listOf("d", "")), grown.rows)
+        assertEquals(4, grown.columnCount)
+        // Editing a column not yet present in a shorter row pads the gap first.
+        assertEquals(listOf("d", "", "", "z"), grown.withCell(1, 3, "z").rows[1])
+        assertEquals("d", grown.cell(1, 0))
+        assertEquals("", ragged.cell(1, 2))
+    }
+
+    @Test
     fun `empty table defaults are safe`() {
         val empty = TableData(rows = emptyList())
 

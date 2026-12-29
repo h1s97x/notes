@@ -2,6 +2,7 @@ package com.zenkit.notes.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class EditHistoryTest {
@@ -100,6 +101,21 @@ class EditHistoryTest {
         assertEquals(4, history.undo(5))
         assertEquals(3, history.undo(4))
         assertNull(history.undo(3))
+    }
+
+    @Test
+    fun `invalid capacity and coalesce window are rejected`() {
+        assertFailsWith<IllegalArgumentException> {
+            EditHistory<String>(maxDepth = 0)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            EditHistory<String>(maxDepth = 5, coalesceWindowMs = -1L)
+        }
+        // A zero window is allowed and disables merging unless the clock does not advance.
+        val zeroWindow = EditHistory<String>(maxDepth = 5, coalesceWindowMs = 0L)
+        zeroWindow.record("A", coalesce = true, coalesceKey = "k", now = 10L)
+        zeroWindow.record("B", coalesce = true, coalesceKey = "k", now = 10L)
+        assertEquals(2, zeroWindow.undoCount)
     }
 
     @Test

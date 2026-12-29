@@ -313,6 +313,16 @@ class NotesViewModel(
         coalesceWindowMs = COALESCE_WINDOW_MS,
     )
 
+    /** Snapshot of the block changed into an image block so a cancelled picker can restore it. */
+    private data class PendingImagePick(
+        val blockId: Long,
+        val previous: Block?,
+        val created: Boolean,
+        val fallbackFocusId: Long?,
+    )
+
+    private var pendingImagePick: PendingImagePick? = null
+
     private data class FilterValues(
         val tag: String?,
         val libraryId: Long?,
@@ -773,6 +783,7 @@ class NotesViewModel(
             redoCount = history.redoCount,
         )
         history.breakCoalescing()
+        pendingImagePick = null
         _editorState.value = next
         scheduleAutosave()
     }
@@ -972,6 +983,7 @@ class NotesViewModel(
         var focusBlockId: Long? = null
         var focusCursor = 0
         var pickImageBlockId: Long? = null
+        var pendingPick: PendingImagePick? = null
 
         when {
             target == BlockType.DIVIDER || target == BlockType.TABLE || target == BlockType.IMAGE -> {
@@ -1003,6 +1015,11 @@ class NotesViewModel(
                     BlockType.IMAGE -> {
                         pickImageBlockId = newBlockId
                         focusBlockId = newBlockId
+                        pendingPick = if (blank) {
+                            PendingImagePick(newBlockId, previous = updated, created = false, fallbackFocusId = block.id)
+                        } else {
+                            PendingImagePick(newBlockId, previous = null, created = true, fallbackFocusId = block.id)
+                        }
                     }
                     BlockType.TABLE -> focusBlockId = null
                     else -> {
@@ -1037,20 +1054,62 @@ class NotesViewModel(
                 focusRequest = focus?.let { id -> FocusRequest(id, focusCursor, ++focusNonce) },
             )
         }
-        pickImageBlockId?.let { _events.tryEmit(NotesEvent.PickImages(it)) }
+        pickImageBlockId?.let {
+            pendingImagePick = pendingPick
+            _events.tryEmit(NotesEvent.PickImages(it))
+        }
     }
 
     fun onPickImagesResult(blockId: Long, uris: List<Uri>) {
-        if (uris.isEmpty()) return
+        if (uris.isEmpty()) {
+            revertPendingImagePick(blockId)
+            return
+        }
         viewModelScope.launch {
             val names = withContext(Dispatchers.IO) { imageStore.importAll(uris) }
             if (names.isEmpty()) {
                 _events.tryEmit(NotesEvent.ImageAddFailed)
+                revertPendingImagePick(blockId)
                 return@launch
             }
+            val editor = _editorState.value
+            if (editor == null || editor.isClosing || editor.blocks.none { it.id == blockId }) {
+                // The picker returned after the editor closed or the target block disappeared:
+                // drop the already imported files instead of leaving orphans in private storage.
+                withContext(Dispatchers.IO) { names.forEach { imageStore.delete(it) } }
+                return@launch
+            }
+            pendingImagePick?.takeIf { it.blockId == blockId }?.let { pendingImagePick = null }
             mutateEditor {
                 it.copy(blocks = BlockOps.appendImagesToBlock(it.blocks, blockId, names))
             }
+        }
+    }
+
+    private fun revertPendingImagePick(blockId: Long) {
+        val pending = pendingImagePick?.takeIf { it.blockId == blockId } ?: return
+        pendingImagePick = null
+        val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
+        if (current.blocks.none { it.id == blockId }) return
+        val restoredBlocks = if (pending.created) {
+            BlockOps.removeBlocks(current.blocks, setOf(blockId))
+        } else {
+            val previous = pending.previous?.takeIf { it.id == blockId } ?: return
+            current.blocks.map { if (it.id == blockId) previous else it }
+        }
+        val focusId = pending.fallbackFocusId?.takeIf { id -> restoredBlocks.any { it.id == id } }
+        val focusBlock = focusId?.let { id -> restoredBlocks.first { it.id == id } }
+        val cursor = focusBlock?.text?.length ?: 0
+        mutateEditor {
+            it.copy(
+                blocks = restoredBlocks,
+                selectedBlockIds = it.selectedBlockIds - blockId,
+                selection = focusId?.let { id -> BlockSelection(id, cursor, cursor) },
+                focusedBlockId = focusId,
+                focusRequest = focusId?.let { id -> FocusRequest(id, cursor, ++focusNonce) } ?: it.focusRequest,
+                tableCursor = if (it.tableCursor?.blockId == blockId) null else it.tableCursor,
+            )
         }
     }
 
@@ -1089,7 +1148,15 @@ class NotesViewModel(
                 selection = if (shouldFocus) BlockSelection(blockId, cursor, cursor) else null,
             )
         }
-        if (type == BlockType.IMAGE) _events.tryEmit(NotesEvent.PickImages(blockId))
+        if (type == BlockType.IMAGE) {
+            pendingImagePick = PendingImagePick(
+                blockId = blockId,
+                previous = block,
+                created = false,
+                fallbackFocusId = blockId.takeIf { block.type.isText },
+            )
+            _events.tryEmit(NotesEvent.PickImages(blockId))
+        }
     }
 
     fun onToggleTodo(blockId: Long) {
@@ -1343,6 +1410,7 @@ class NotesViewModel(
 
     private fun resetHistory() {
         history.clear()
+        pendingImagePick = null
     }
 
     private fun EditorUiState.toSnapshot(): DraftSnapshot = DraftSnapshot(

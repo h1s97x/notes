@@ -14,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -132,7 +133,9 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
     }
 
     var lastEditor by remember { mutableStateOf<EditorUiState?>(null) }
-    LaunchedEffect(editor?.sessionId) {
+    // Track every editor state change so the exit transition fades out the final content instead of
+    // the snapshot captured when the session first opened (for existing notes that was the loader).
+    SideEffect {
         if (editor != null) lastEditor = editor
     }
     val target: Any = editor?.sessionId ?: screen

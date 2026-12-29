@@ -323,6 +323,9 @@ class NotesViewModel(
 
     private var pendingImagePick: PendingImagePick? = null
 
+    /** Image files imported during the current editor session, so unsaved removals can be cleaned. */
+    private val sessionImages = mutableSetOf<String>()
+
     private data class FilterValues(
         val tag: String?,
         val libraryId: Long?,
@@ -1094,6 +1097,7 @@ class NotesViewModel(
             mutateEditor {
                 it.copy(blocks = BlockOps.appendImagesToBlock(it.blocks, blockId, names))
             }
+            sessionImages.addAll(names)
         }
     }
 
@@ -1420,6 +1424,7 @@ class NotesViewModel(
     private fun resetHistory() {
         history.clear()
         pendingImagePick = null
+        sessionImages.clear()
     }
 
     private fun EditorUiState.toSnapshot(): DraftSnapshot = DraftSnapshot(
@@ -1534,16 +1539,19 @@ class NotesViewModel(
             createdAt = snapshot.createdAt ?: now,
             updatedAt = now,
         )
+        val trackedImages = sessionImages.toSet()
         val previousImages = snapshot.noteId
             ?.let { id -> runCatching { store.findById(id) }.getOrNull() }
             ?.let { BlockOps.referencedImages(it.blocks) }
-            .orEmpty()
+            .orEmpty() + trackedImages
         val saved = store.save(note)
         val removedImages = previousImages - BlockOps.referencedImages(note.blocks)
         if (removedImages.isNotEmpty()) {
             // Converting or deleting an image block drops its reference; remove the file once no
-            // note (including recycled ones) points at it anymore.
-            cleanupUnreferencedImages(removedImages)
+            // note (including recycled ones) or the live editor still points at it.
+            val liveRefs = BlockOps.referencedImages(_editorState.value?.blocks.orEmpty())
+            cleanupUnreferencedImages(removedImages, liveRefs)
+            sessionImages.removeAll(removedImages - liveRefs)
         }
         return saved
     }

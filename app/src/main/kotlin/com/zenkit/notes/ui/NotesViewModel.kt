@@ -994,6 +994,7 @@ class NotesViewModel(
 
     fun onSlashCommand(command: SlashCommand) {
         val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
         val slash = current.slash ?: return
         settingsStore.recordSlash(command)
         val block = current.blocks.firstOrNull { it.id == slash.blockId } ?: run {
@@ -1157,6 +1158,7 @@ class NotesViewModel(
 
     fun onConvertBlock(blockId: Long, type: BlockType) {
         val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
         val block = current.blocks.firstOrNull { it.id == blockId } ?: return
         if (block.type == type) return
         val blocks = BlockOps.convert(current.blocks, blockId, type)
@@ -1333,6 +1335,7 @@ class NotesViewModel(
 
     fun onBatchCopy() {
         val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
         val ids = current.selectedBlockIds
         if (ids.isEmpty()) return
         _events.tryEmit(NotesEvent.Clipboard(BlockOps.copyText(current.blocks, ids)))
@@ -1340,6 +1343,7 @@ class NotesViewModel(
 
     fun onBatchCut() {
         val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
         val ids = current.selectedBlockIds
         if (ids.isEmpty()) return
         _events.tryEmit(NotesEvent.Clipboard(BlockOps.copyText(current.blocks, ids)))

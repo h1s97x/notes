@@ -40,8 +40,9 @@ object NoteExport {
         var number = 1
         for (block in blocks) {
             if (block.type != BlockType.NUMBERED) number = 1
-            // An image block without files is invisible in the editor; never emit a "[图片]" stub.
+            // Empty image / table blocks are invisible (or skipped) elsewhere; never emit blank lines.
             if (block.type == BlockType.IMAGE && block.images.isEmpty()) continue
+            if (block.type == BlockType.TABLE && (block.table == null || block.table.rowCount == 0)) continue
             val line = when (block.type) {
                 BlockType.HEADING1, BlockType.HEADING2, BlockType.HEADING3, BlockType.SUBTITLE,
                 BlockType.PARAGRAPH, BlockType.HIGHLIGHT, BlockType.CODE -> block.text

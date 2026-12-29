@@ -191,6 +191,11 @@ class NoteExportTest {
         assertFalse(html.contains("<table>"))
         assertTrue(html.contains("<p>前</p>"))
         assertTrue(html.contains("<p>后</p>"))
+
+        // TXT follows the same rule and does not leave extra blank lines behind.
+        val txt = NoteExport.toTxt("", blocks + Block(id = 5, type = BlockType.IMAGE))
+        assertEquals("前\n\n后\n", txt)
+        assertFalse(txt.contains("\n\n\n"))
     }
 
     @Test

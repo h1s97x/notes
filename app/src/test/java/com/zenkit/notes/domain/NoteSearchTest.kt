@@ -100,4 +100,28 @@ class NoteSearchTest {
         assertEquals(listOf(1L, 2L, 3L), NoteSearch.filter(notes, "#", null).map { it.id })
         assertTrue(NoteSearch.filter(notes, "", "不存在的标签").isEmpty())
     }
+
+    @Test
+    fun `tag filter matches whole tag only and combines with library and pinned`() {
+        assertTrue(NoteSearch.filter(notes, "", "生").isEmpty())
+        assertTrue(NoteSearch.filter(notes, "", null, libraryId = 10, onlyPinned = true).isEmpty())
+        assertTrue(NoteSearch.filter(notes, "", "生活", libraryId = 10).map { it.id } == listOf(1L))
+        assertTrue(NoteSearch.filter(notes, "", "家人", onlyPinned = true).isEmpty())
+    }
+
+    @Test
+    fun `trashed notes stay excluded under every filter`() {
+        val trashNote = Note(id = 9, title = "已删除", blocks = textBlocks("内容"), tags = listOf("清单"), libraryId = 10, pinned = true, deletedAt = 1)
+        assertTrue(NoteSearch.filter(listOf(trashNote), "", null).isEmpty())
+        assertTrue(NoteSearch.filter(listOf(trashNote), "内容", null).isEmpty())
+        assertTrue(NoteSearch.filter(listOf(trashNote), "", "清单").isEmpty())
+        assertTrue(NoteSearch.filter(listOf(trashNote), "", null, libraryId = 10, onlyPinned = true).isEmpty())
+    }
+
+    @Test
+    fun `tokenize handles blank punctuation only and repeated hash prefixes`() {
+        assertTrue(NoteSearch.tokenize("   ").isEmpty())
+        assertEquals(listOf("工作"), NoteSearch.tokenize("##工作 工作 #工作"))
+        assertEquals(listOf("a", "周末"), NoteSearch.tokenize("a　周末\ta"))
+    }
 }

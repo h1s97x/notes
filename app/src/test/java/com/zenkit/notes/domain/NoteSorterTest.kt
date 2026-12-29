@@ -47,4 +47,36 @@ class NoteSorterTest {
             NoteSorter.sorted(notes, NoteSort.TITLE).map { it.id },
         )
     }
+
+    @Test
+    fun `title sort uses untitled body text and breaks ties by updated time then id`() {
+        val notes = listOf(
+            Note(id = 1, title = "", blocks = BlockCodec.fromLegacyContent("Zebra 笔记"), updatedAt = 100),
+            Note(id = 2, title = "", blocks = BlockCodec.fromLegacyContent("   "), updatedAt = 500),
+            Note(id = 3, title = "zebra 标题", updatedAt = 300),
+            Note(id = 4, title = "ZEBRA", updatedAt = 400),
+            Note(id = 5, title = "Alpha", updatedAt = 100),
+            Note(id = 6, title = "Zebra", updatedAt = 400),
+        )
+
+        // Untitled notes sort by their first body line; only truly blank notes go last.
+        assertEquals(
+            listOf(5L, 6L, 4L, 3L, 1L, 2L),
+            NoteSorter.sorted(notes, NoteSort.TITLE).map { it.id },
+        )
+    }
+
+    @Test
+    fun `pinned blank titled note still sorts before unpinned titles`() {
+        val notes = listOf(
+            Note(id = 1, title = "Alpha"),
+            Note(id = 2, title = ""),
+            Note(id = 3, title = "Zulu", pinned = true),
+        )
+
+        assertEquals(
+            listOf(3L, 1L, 2L),
+            NoteSorter.sorted(notes, NoteSort.TITLE).map { it.id },
+        )
+    }
 }

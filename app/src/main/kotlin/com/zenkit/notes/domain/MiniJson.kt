@@ -59,19 +59,35 @@ object MiniJson {
 
     private fun writeString(value: String, out: StringBuilder) {
         out.append('"')
-        for (ch in value) {
+        var index = 0
+        while (index < value.length) {
+            val ch = value[index]
             when (ch) {
-                '"' -> out.append("\\\"")
-                '\\' -> out.append("\\\\")
-                '\n' -> out.append("\\n")
-                '\r' -> out.append("\\r")
-                '\t' -> out.append("\\t")
-                '\b' -> out.append("\\b")
-                '\u000C' -> out.append("\\f")
-                else -> if (ch < ' ') {
-                    out.append("\\u").append(ch.code.toString(16).padStart(4, '0'))
-                } else {
-                    out.append(ch)
+                '"' -> { out.append("\\\""); index++ }
+                '\\' -> { out.append("\\\\"); index++ }
+                '\n' -> { out.append("\\n"); index++ }
+                '\r' -> { out.append("\\r"); index++ }
+                '\t' -> { out.append("\\t"); index++ }
+                '\b' -> { out.append("\\b"); index++ }
+                '\u000C' -> { out.append("\\f"); index++ }
+                else -> when {
+                    ch < ' ' -> {
+                        out.append("\\u").append(ch.code.toString(16).padStart(4, '0'))
+                        index++
+                    }
+                    ch.isHighSurrogate() &&
+                        index + 1 < value.length &&
+                        value[index + 1].isLowSurrogate() -> {
+                        out.append(ch).append(value[index + 1])
+                        index += 2
+                    }
+                    // Unpaired surrogates are escaped so they survive UTF-8 storage (for
+                    // example SQLite or backup files) instead of turning into '?' characters.
+                    ch.isSurrogate() -> {
+                        out.append("\\u").append(ch.code.toString(16).padStart(4, '0'))
+                        index++
+                    }
+                    else -> { out.append(ch); index++ }
                 }
             }
         }

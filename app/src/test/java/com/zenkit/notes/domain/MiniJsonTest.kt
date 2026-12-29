@@ -105,4 +105,16 @@ class MiniJsonTest {
         )
         assertEquals(2.0, MiniJson.parseObject("{\"a\":1,\"a\":2}")!!["a"])
     }
+
+    @Test
+    fun `unpaired surrogates are escaped and survive utf-8 round trips`() {
+        val raw = "前" + 0xD83D.toChar() + "后" + 0xDE00.toChar() + "尾"
+        val encoded = MiniJson.stringify(raw)
+
+        assertTrue(encoded.contains("\\ud83d"))
+        assertTrue(encoded.contains("\\ude00"))
+        assertEquals(encoded, String(encoded.toByteArray(Charsets.UTF_8), Charsets.UTF_8))
+        assertEquals(raw, MiniJson.parse(encoded))
+        assertTrue(MiniJson.stringify("😀").contains("😀"))
+    }
 }

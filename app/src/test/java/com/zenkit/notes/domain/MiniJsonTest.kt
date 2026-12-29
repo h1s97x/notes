@@ -156,6 +156,28 @@ class MiniJsonTest {
     }
 
     @Test
+    fun `nesting depth is capped so deeply nested input fails cleanly`() {
+        val depth = MiniJson.MAX_DEPTH
+        val maxArrays = "[".repeat(depth) + "]".repeat(depth)
+        assertTrue(MiniJson.parse(maxArrays) is List<*>)
+        val maxObjects = "{\"a\":".repeat(depth) + "1" + "}".repeat(depth)
+        assertTrue(MiniJson.parse(maxObjects) is Map<*, *>)
+
+        val tooDeepArrays = "[".repeat(depth + 1) + "]".repeat(depth + 1)
+        assertFailsWith<IllegalArgumentException> { MiniJson.parse(tooDeepArrays) }
+        assertNull(MiniJson.parseOrNull(tooDeepArrays))
+
+        val tooDeepObjects = "{\"a\":".repeat(depth + 1) + "1" + "}".repeat(depth + 1)
+        assertFailsWith<IllegalArgumentException> { MiniJson.parse(tooDeepObjects) }
+        assertNull(MiniJson.parseObject(tooDeepObjects))
+
+        // Hostile input far beyond the cap is rejected without overflowing the stack.
+        val hostile = "[".repeat(50_000)
+        assertFailsWith<IllegalArgumentException> { MiniJson.parse(hostile) }
+        assertNull(MiniJson.parseOrNull(hostile))
+    }
+
+    @Test
     fun `stringify converts map keys and accepts any iterable and unknown objects`() {
         assertEquals(
             "{\"1\":\"a\",\"true\":null}",

@@ -5,6 +5,9 @@ package com.zenkit.notes.domain
  * Values are represented as Map<String, Any?>, List<Any?>, String, Double, Boolean and null.
  */
 object MiniJson {
+    /** Deepest object / array nesting accepted by [parse]; far above any block or backup structure. */
+    const val MAX_DEPTH = 64
+
     fun stringify(value: Any?): String = buildString { write(value, this) }
 
     fun parse(text: String): Any? {
@@ -97,6 +100,9 @@ object MiniJson {
     private class Parser(private val source: String) {
         var position: Int = 0
 
+        /** Current container nesting level; bounded so hostile / corrupt input cannot overflow the stack. */
+        private var depth: Int = 0
+
         fun atEnd(): Boolean = position >= source.length
 
         fun skipWhitespace() {
@@ -120,40 +126,57 @@ object MiniJson {
             }
         }
 
+        private fun enterContainer() {
+            depth++
+            if (depth > MAX_DEPTH) {
+                throw IllegalArgumentException("JSON nested too deeply at $position")
+            }
+        }
+
         private fun parseObject(): Map<String, Any?> {
-            position++ // {
-            val result = LinkedHashMap<String, Any?>()
-            skipWhitespace()
-            if (peek() == '}') { position++; return result }
-            while (true) {
+            enterContainer()
+            try {
+                position++ // {
+                val result = LinkedHashMap<String, Any?>()
                 skipWhitespace()
-                val key = parseString()
-                skipWhitespace()
-                if (peek() != ':') throw IllegalArgumentException("Expected ':' at $position")
-                position++
-                result[key] = parseValue()
-                skipWhitespace()
-                when (peek()) {
-                    ',' -> position++
-                    '}' -> { position++; return result }
-                    else -> throw IllegalArgumentException("Expected ',' or '}' at $position")
+                if (peek() == '}') { position++; return result }
+                while (true) {
+                    skipWhitespace()
+                    val key = parseString()
+                    skipWhitespace()
+                    if (peek() != ':') throw IllegalArgumentException("Expected ':' at $position")
+                    position++
+                    result[key] = parseValue()
+                    skipWhitespace()
+                    when (peek()) {
+                        ',' -> position++
+                        '}' -> { position++; return result }
+                        else -> throw IllegalArgumentException("Expected ',' or '}' at $position")
+                    }
                 }
+            } finally {
+                depth--
             }
         }
 
         private fun parseArray(): List<Any?> {
-            position++ // [
-            val result = ArrayList<Any?>()
-            skipWhitespace()
-            if (peek() == ']') { position++; return result }
-            while (true) {
-                result.add(parseValue())
+            enterContainer()
+            try {
+                position++ // [
+                val result = ArrayList<Any?>()
                 skipWhitespace()
-                when (peek()) {
-                    ',' -> position++
-                    ']' -> { position++; return result }
-                    else -> throw IllegalArgumentException("Expected ',' or ']' at $position")
+                if (peek() == ']') { position++; return result }
+                while (true) {
+                    result.add(parseValue())
+                    skipWhitespace()
+                    when (peek()) {
+                        ',' -> position++
+                        ']' -> { position++; return result }
+                        else -> throw IllegalArgumentException("Expected ',' or ']' at $position")
+                    }
                 }
+            } finally {
+                depth--
             }
         }
 

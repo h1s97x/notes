@@ -87,13 +87,14 @@ class InlineFormatTest {
     }
 
     @Test
-    fun `editing before a range shifts it and deleting covered text drops it`() {
+    fun `editing before a range shifts it and fully deleting the range drops it`() {
         val ranges = listOf(InlineRange(3, 5, italic = true))
         val shifted = InlineFormat.adjustForEdit("abcdef", "xxabcdef", ranges)
         assertEquals(listOf(InlineRange(5, 7, italic = true)), shifted)
 
-        val removed = InlineFormat.adjustForEdit("abcdef", "abef", ranges)
-        assertTrue(removed.isEmpty())
+        // Removing "cd" deletes only the italic "d" and leaves the italic "e" at its new position.
+        val trimmed = InlineFormat.adjustForEdit("abcdef", "abef", ranges)
+        assertEquals(listOf(InlineRange(2, 3, italic = true)), trimmed)
 
         val afterDelete = InlineFormat.adjustForEdit("abcdef", "abc", ranges)
         assertTrue(afterDelete.isEmpty())
@@ -256,8 +257,61 @@ class InlineFormatTest {
             listOf(InlineRange(0, 2, bold = true)),
             InlineFormat.adjustForEdit("abcd", "ab", listOf(InlineRange(0, 2, bold = true))),
         )
-        // Deleting part of a styled range drops it instead of drifting partially.
-        assertTrue(InlineFormat.adjustForEdit("abcd", "ab", listOf(InlineRange(1, 3, bold = true))).isEmpty())
+        // Deleting the unstyled "c" leaves the styled "b" bold in place.
+        assertEquals(
+            listOf(InlineRange(1, 2, bold = true)),
+            InlineFormat.adjustForEdit("abcd", "ab", listOf(InlineRange(1, 3, bold = true))),
+        )
+    }
+
+    @Test
+    fun `deleting inside a styled range keeps its remaining characters styled`() {
+        // Backspace at the end of a bold word keeps the rest of the word bold.
+        assertEquals(
+            listOf(InlineRange(0, 3, bold = true)),
+            InlineFormat.adjustForEdit("abcd", "abc", listOf(InlineRange(0, 4, bold = true))),
+        )
+        // Deleting the first character shifts the bold run left.
+        assertEquals(
+            listOf(InlineRange(0, 3, bold = true)),
+            InlineFormat.adjustForEdit("abcd", "bcd", listOf(InlineRange(0, 4, bold = true))),
+        )
+        // Deleting a character inside a styled run keeps both sides styled.
+        assertEquals(
+            listOf(InlineRange(0, 4, bold = true)),
+            InlineFormat.adjustForEdit("abcde", "abde", listOf(InlineRange(0, 5, bold = true))),
+        )
+        assertEquals(
+            listOf(InlineRange(1, 3, bold = true)),
+            InlineFormat.adjustForEdit("abcde", "abde", listOf(InlineRange(1, 4, bold = true))),
+        )
+        // Deleting an unstyled character right before a styled range keeps the range on its text.
+        assertEquals(
+            listOf(InlineRange(1, 2, bold = true)),
+            InlineFormat.adjustForEdit("abcde", "acde", listOf(InlineRange(1, 3, bold = true))),
+        )
+        // Truncating the tail after a styled range trims the range to the surviving characters.
+        assertEquals(
+            listOf(InlineRange(1, 2, bold = true)),
+            InlineFormat.adjustForEdit("abcde", "ab", listOf(InlineRange(1, 3, bold = true))),
+        )
+        // Deleting the only styled character drops the now-empty range.
+        assertTrue(InlineFormat.adjustForEdit("abc", "ac", listOf(InlineRange(1, 2, bold = true))).isEmpty())
+        assertTrue(InlineFormat.adjustForEdit("abcd", "ab", listOf(InlineRange(2, 4, bold = true))).isEmpty())
+        // Replacing a styled span with shorter text styles the replacement text.
+        assertEquals(
+            listOf(InlineRange(1, 2, bold = true)),
+            InlineFormat.adjustForEdit("abcd", "aXd", listOf(InlineRange(1, 3, bold = true))),
+        )
+        // Multiple ranges stay accurate when only one of them is trimmed by a deletion.
+        assertEquals(
+            listOf(InlineRange(0, 2, bold = true), InlineRange(2, 3, italic = true)),
+            InlineFormat.adjustForEdit(
+                "abcdef",
+                "abef",
+                listOf(InlineRange(0, 2, bold = true), InlineRange(3, 5, italic = true)),
+            ),
+        )
     }
 
     @Test

@@ -122,7 +122,8 @@ object InlineFormat {
 
     /**
      * Adjusts ranges after replacing [oldText] with [newText].
-     * Keeps styling of untouched text and expands ranges when typing inside them.
+     * Keeps styling of untouched text, shrinks or trims ranges when part of them is deleted,
+     * and expands ranges when typing inside them or replacing them.
      */
     fun adjustForEdit(oldText: String, newText: String, ranges: List<InlineRange>): List<InlineRange> {
         if (ranges.isEmpty()) return emptyList()
@@ -140,8 +141,9 @@ object InlineFormat {
         val delta = newText.length - oldText.length
 
         val shifted = ranges.mapNotNull { range ->
-            // Deleting text that overlaps a styled range drops that range to avoid partial drift.
-            if (delta < 0 && range.start < oldEnd && range.end > prefix) return@mapNotNull null
+            // Both edges map through the changed span: surviving characters on either side keep
+            // their style, replacement text inherits the style of the range it replaces, and a
+            // range whose characters are all deleted collapses to an empty span and is dropped.
             val newStart = mapPos(range.start, prefix, oldEnd, delta, insertLen, isEnd = false)
             val newEnd = mapPos(range.end, prefix, oldEnd, delta, insertLen, isEnd = true)
             val start = newStart.coerceIn(0, newText.length)

@@ -8,7 +8,7 @@
 
 ### 本轮改动待模拟器 / 真机复测（2026-12-30）
 
-本轮代码已通过 JVM 单测（165 个用例）与构建，共享模拟器在验证时段仍被占用，以下界面行为需按上方验收清单复测：
+本轮代码已通过 JVM 单测（166 个用例）与构建，共享模拟器在验证时段仍被占用，以下界面行为需按上方验收清单复测：
 
 - [ ] 表格：插入表格 → 聚焦中间行 / 列单元格（高亮描边与底色）→ 删行 / 删列只删当前行列；未聚焦时删最后一行 / 列。
 - [ ] 编辑器顶部未归库时笔记库胶囊显示「加入笔记库」，点击可打开「所属笔记库」弹窗并新建库。
@@ -57,7 +57,7 @@
 
 ### 测试
 
-- JVM 单元测试覆盖 `domain/` 全部纯逻辑（含 `MiniJson`、`TableData`、`BlockCodec`、排序与搜索边界等）、`NoteRepository` 导入逻辑、`NoteEntity` 旧数据映射与 `EditorUiState` / `HomeUiState` 纯状态（165 个用例）；ViewModel 协程流程、Compose 界面与导出渲染（PDF / 长图）没有自动化测试，靠模拟器实测（见 [docs/manual-acceptance.md](docs/manual-acceptance.md)）。
+- JVM 单元测试覆盖 `domain/` 全部纯逻辑（含 `MiniJson`、`TableData`、`BlockCodec`、排序与搜索边界等）、`NoteRepository` 导入逻辑、`NoteEntity` 旧数据映射与 `EditorUiState` / `HomeUiState` 纯状态（166 个用例）；ViewModel 协程流程、Compose 界面与导出渲染（PDF / 长图）没有自动化测试，靠模拟器实测（见 [docs/manual-acceptance.md](docs/manual-acceptance.md)）。
 - 每次改动后需重跑 `:app:testDebugUnitTest :app:assembleDebug` 并至少抽查受影响界面的深浅色截图。
 
 ## 后续计划（建议优先级）

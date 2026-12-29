@@ -7,7 +7,7 @@ compose = "1.7.8"
 composeMaterial3 = "1.4.0"
 lifecycle = "2.10.0"
 room = "2.8.5"
-zenkitCommon = "0.1.0"
+zenkitCommon = "v0.1.0"
 compileSdk = "36"
 targetSdk = "36"
 minSdk = "26"
@@ -25,7 +25,7 @@ lifecycle-viewModelCompose = { module = "androidx.lifecycle:lifecycle-viewmodel-
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
-zenkit-common = { module = "com.zenkit:common", version.ref = "zenkitCommon" }
+zenkit-common = { module = "com.github.h1s97x:common", version.ref = "zenkitCommon" }
 
 [bundles]
 compose = [

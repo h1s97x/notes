@@ -422,7 +422,11 @@ class NotesViewModel(
     fun toggleNotePinned(note: Note) {
         viewModelScope.launch {
             persistMutex.withLock {
-                runCatching { store.save(note.copy(pinned = !note.pinned, updatedAt = clock())) }
+                // Reload inside the lock so a stale UI snapshot cannot overwrite fields that
+                // other queued actions (library moves, editor saves) just changed.
+                val latest = runCatching { store.findById(note.id) }.getOrNull() ?: return@withLock
+                if (latest.isTrashed) return@withLock
+                runCatching { store.save(latest.copy(pinned = !latest.pinned, updatedAt = clock())) }
             }
         }
     }
@@ -524,6 +528,8 @@ class NotesViewModel(
         if (note.libraryId == libraryId) return
         viewModelScope.launch {
             persistMutex.withLock {
+                val latest = runCatching { store.findById(note.id) }.getOrNull() ?: return@withLock
+                if (latest.isTrashed) return@withLock
                 val libraryName = if (libraryId == null) {
                     null
                 } else {
@@ -531,7 +537,7 @@ class NotesViewModel(
                         ?: return@withLock
                     found.name
                 }
-                if (runCatching { store.save(note.copy(libraryId = libraryId)) }.isSuccess) {
+                if (runCatching { store.save(latest.copy(libraryId = libraryId)) }.isSuccess) {
                     _events.tryEmit(NotesEvent.NoteLibraryChanged(libraryName))
                 }
             }
@@ -544,10 +550,12 @@ class NotesViewModel(
         if (clean.isEmpty()) return
         viewModelScope.launch {
             persistMutex.withLock {
+                val latest = runCatching { store.findById(note.id) }.getOrNull() ?: return@withLock
+                if (latest.isTrashed) return@withLock
                 val all = runCatching { store.allLibraries() }.getOrDefault(emptyList())
                 val existing = LibraryRules.findByName(clean, all)
                 val library = existing ?: runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@withLock
-                if (runCatching { store.save(note.copy(libraryId = library.id)) }.isSuccess) {
+                if (runCatching { store.save(latest.copy(libraryId = library.id)) }.isSuccess) {
                     _events.tryEmit(NotesEvent.NoteLibraryChanged(library.name))
                 }
             }
@@ -1104,13 +1112,17 @@ class NotesViewModel(
                 return@launch
             }
             val editor = _editorState.value
-            if (editor == null || editor.isClosing || editor.blocks.none { it.id == blockId }) {
-                // The picker returned after the editor closed or the target block disappeared:
-                // drop the already imported files instead of leaving orphans in private storage.
+            if (editor == null || editor.isClosing || editor.blocks.none { it.id == blockId } ||
+                pendingImagePick?.blockId != blockId
+            ) {
+                // The picker returned after the editor closed, switched to another note or the
+                // pending image change was undone: drop the already imported files instead of
+                // leaving orphans or attaching them to an unrelated block in the new session.
+                if (pendingImagePick?.blockId == blockId) pendingImagePick = null
                 withContext(Dispatchers.IO) { names.forEach { imageStore.delete(it) } }
                 return@launch
             }
-            pendingImagePick?.takeIf { it.blockId == blockId }?.let { pendingImagePick = null }
+            pendingImagePick = null
             mutateEditor {
                 it.copy(blocks = BlockOps.appendImagesToBlock(it.blocks, blockId, names))
             }
@@ -1251,23 +1263,27 @@ class NotesViewModel(
     fun createLibraryForEditor(name: String) {
         val clean = LibraryRules.clean(name)
         if (clean.isEmpty()) return
+        val session = _editorState.value?.sessionId ?: return
         viewModelScope.launch {
             persistMutex.withLock {
                 val existing = runCatching {
                     LibraryRules.findByName(clean, store.allLibraries())
                 }.getOrNull()
                 if (existing != null) {
-                    if (_editorState.value != null) setEditorLibrary(existing.id)
+                    applyEditorLibrary(session, existing.id)
                     _events.tryEmit(NotesEvent.LibraryExists(existing.name))
                     return@withLock
                 }
                 val library = runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@withLock
-                if (_editorState.value != null) {
-                    setEditorLibrary(library.id)
-                }
+                applyEditorLibrary(session, library.id)
                 _events.tryEmit(NotesEvent.LibrarySaved)
             }
         }
+    }
+
+    /** Links [libraryId] only when the editor session that asked for it is still open. */
+    private fun applyEditorLibrary(session: Long, libraryId: Long) {
+        if (_editorState.value?.sessionId == session) setEditorLibrary(libraryId)
     }
 
     // ---- Block multi-select & batch actions ----

@@ -6,6 +6,7 @@ import com.zenkit.notes.domain.ImportSummary
 import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Note
+import com.zenkit.notes.domain.NoteDraftPolicy
 import com.zenkit.notes.domain.NoteSorter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -108,7 +109,9 @@ class NoteRepository(
         var skipped = 0
         var duplicates = 0
         for (note in payload.notes) {
-            if (note.title.isBlank() && note.blocks.all { it.isBlank }) {
+            // Same definition as the editor: a draft is only blank when it has no title, no tags
+            // and no content, so a tag-only note survives a round trip.
+            if (NoteDraftPolicy.isBlankDraft(note.title, note.blocks, note.tags)) {
                 skipped++
                 continue
             }

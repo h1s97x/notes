@@ -4,6 +4,7 @@ import com.zenkit.notes.domain.BackupPayload
 import com.zenkit.notes.domain.Block
 import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.Note
+import com.zenkit.notes.domain.TagCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -165,6 +166,31 @@ class NoteRepositoryImportTest {
         assertEquals(1, summary.skipped)
         assertEquals(0, summary.importedLibraries)
         assertEquals(listOf("已有便签", "新便签", "已有便签"), noteDao.rows.map { it.title })
+    }
+
+    @Test
+    fun `import keeps tag only notes and still skips fully blank drafts`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 500L })
+
+        val summary = repository.importBackup(
+            BackupPayload(
+                libraries = emptyList(),
+                notes = listOf(
+                    Note(
+                        title = "",
+                        blocks = listOf(Block(id = 1L, text = "   ")),
+                        tags = listOf("灵感", "待整理"),
+                    ),
+                    Note(title = " ", blocks = listOf(Block(id = 1L, text = "")), tags = emptyList()),
+                ),
+            ),
+        )
+
+        assertEquals(1, summary.importedNotes)
+        assertEquals(1, summary.skipped)
+        assertEquals(listOf("灵感", "待整理"), noteDao.rows.single().tags.let(TagCodec::decode))
     }
 
     @Test

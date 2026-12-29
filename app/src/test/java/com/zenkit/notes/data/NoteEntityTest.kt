@@ -91,6 +91,31 @@ class NoteEntityTest {
     }
 
     @Test
+    fun `corrupted block json falls back to cached plain text content`() {
+        val broken = NoteEntity(
+            id = 10,
+            title = "损坏数据",
+            content = "旧正文第一行\r\n旧正文第二行",
+            pinned = false,
+            tags = "",
+            createdAt = 1,
+            updatedAt = 2,
+            blocks = "[{\"id\":1,\"t\":\"PARAGRAPH\"",
+        )
+        val emptyList = broken.copy(id = 11, blocks = "[]")
+
+        val brokenNote = broken.toDomain()
+        assertEquals(listOf("旧正文第一行", "旧正文第二行"), brokenNote.blocks.map { it.text })
+        assertEquals(listOf(1L, 2L), brokenNote.blocks.map { it.id })
+        assertTrue(brokenNote.blocks.all { it.type == BlockType.PARAGRAPH })
+
+        // A structurally valid but empty block list is also recovered from the cached content.
+        assertEquals(brokenNote.blocks, emptyList.toDomain().blocks)
+        // When the cached content is empty too, the note simply has no blocks.
+        assertTrue(broken.copy(content = "  ").toDomain().blocks.isEmpty())
+    }
+
+    @Test
     fun `tags with spaces round trip through the tag codec`() {
         val note = Note(id = 9, tags = listOf("待办", "工作"))
         val entity = note.toEntity()

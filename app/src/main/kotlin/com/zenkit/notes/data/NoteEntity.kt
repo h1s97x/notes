@@ -22,7 +22,13 @@ data class NoteEntity(
 )
 
 internal fun NoteEntity.toDomain(): Note {
-    val parsed = if (blocks.isNotBlank()) BlockCodec.decode(blocks) else BlockCodec.fromLegacyContent(content)
+    // Structured blocks win when readable; corrupted or empty block JSON still falls back to the
+    // cached plain-text column so a damaged row never turns into an empty note.
+    val parsed = if (blocks.isNotBlank()) {
+        BlockCodec.decode(blocks).ifEmpty { BlockCodec.fromLegacyContent(content) }
+    } else {
+        BlockCodec.fromLegacyContent(content)
+    }
     return Note(
         id = id,
         title = title,

@@ -104,4 +104,25 @@ class BlockCodecTest {
         assertTrue(decoded.all { it.id > 0L })
         assertEquals(listOf("a.jpg"), decoded[4].images)
     }
+
+    @Test
+    fun `duplicate extreme ids wrap to unused positive ids`() {
+        val max = Long.MAX_VALUE
+        val decoded = BlockCodec.decode(
+            """
+            [
+              {"id": $max, "x": "甲"},
+              {"id": $max, "x": "乙"},
+              {"id": ${max - 1}, "x": "丙"},
+              {"id": ${max - 1}, "x": "丁"}
+            ]
+            """.trimIndent(),
+        )
+
+        assertEquals(4, decoded.size)
+        // JSON numbers near Long.MAX_VALUE are parsed as doubles and round up to the max value,
+        // so every duplicate wraps to the next free small positive id instead of overflowing.
+        assertEquals(listOf(1L, 2L, 3L, Long.MAX_VALUE), decoded.map { it.id }.sorted())
+        assertTrue(decoded.all { it.id > 0L })
+    }
 }

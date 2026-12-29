@@ -81,6 +81,15 @@ class BlockModelTest {
     }
 
     @Test
+    fun `allocateId skips used ids and wraps at the max value`() {
+        val used = mutableSetOf(1L, Long.MAX_VALUE)
+
+        assertEquals(2L, Blocks.allocateId(used, Long.MAX_VALUE))
+        assertEquals(3L, Blocks.allocateId(used, 3L))
+        assertEquals(setOf(1L, 2L, 3L, Long.MAX_VALUE), used)
+    }
+
+    @Test
     fun `stats ignore control characters and count only visible blocks`() {
         val blocks = listOf(
             Block(id = 1, text = "a\u0001 b"),

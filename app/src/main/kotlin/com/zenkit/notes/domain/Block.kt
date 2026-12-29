@@ -188,6 +188,18 @@ object Blocks {
         return candidate
     }
 
+    /**
+     * Adds and returns the next unused positive id, starting at [start] and wrapping back to 1
+     * when the counter reaches [Long.MAX_VALUE] so generated ids never turn negative.
+     */
+    fun allocateId(used: MutableSet<Long>, start: Long = 1L): Long {
+        var candidate = if (start > 0L) start else 1L
+        while (true) {
+            if (used.add(candidate)) return candidate
+            candidate = if (candidate == Long.MAX_VALUE) 1L else candidate + 1L
+        }
+    }
+
     fun paragraph(id: Long, type: BlockType = BlockType.PARAGRAPH): Block = when (type) {
         BlockType.TABLE -> Block(id = id, type = BlockType.TABLE, table = TableData(listOf(listOf("", ""), listOf("", ""))))
         else -> Block(id = id, type = type)

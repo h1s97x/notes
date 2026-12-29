@@ -17,7 +17,13 @@ object BlockCodec {
                 .getOrDefault(BlockType.PARAGRAPH)
             val fallbackId = (index + 1).toLong()
             var id = obj.long("id", fallbackId).takeIf { it > 0L } ?: fallbackId
-            while (!usedIds.add(id)) id++
+            if (!usedIds.add(id)) {
+                id = if (id < Long.MAX_VALUE) {
+                    Blocks.allocateId(usedIds, id + 1)
+                } else {
+                    Blocks.allocateId(usedIds)
+                }
+            }
             val text = obj.str("x")
             val ranges = obj.list("r").mapNotNull { rawRange ->
                 val rm = rawRange as? Map<*, *> ?: return@mapNotNull null

@@ -310,4 +310,15 @@ class BlockOpsTest {
         assertEquals(null, updated.table)
         assertTrue(BlockOps.referencedImages(listOf(updated)).isEmpty())
     }
+
+    @Test
+    fun `splitOnNewlines wraps allocated ids before overflowing`() {
+        val max = Long.MAX_VALUE
+        val blocks = listOf(p(max - 1, "头"))
+        val result = BlockOps.splitOnNewlines(blocks, max - 1, "头\n甲\n乙", 7)
+
+        assertEquals(listOf(max - 1, max, 1L), result.blocks.map { it.id })
+        assertEquals(listOf("头", "甲", "乙"), result.blocks.map { it.text })
+        assertEquals(1L, result.focusBlockId)
+    }
 }

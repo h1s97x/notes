@@ -60,9 +60,12 @@ object BlockOps {
             BlockType.CODE -> BlockType.CODE
             else -> BlockType.PARAGRAPH
         }
+        val usedIds = blocks.mapTo(HashSet()) { it.id }
         var nextId = Blocks.nextId(blocks)
         val created = tail.map { line ->
-            Block(id = nextId++, type = nextType, text = line)
+            val id = Blocks.allocateId(usedIds, nextId)
+            nextId = if (id == Long.MAX_VALUE) 1L else id + 1L
+            Block(id = id, type = nextType, text = line)
         }
         val newBlocks = blocks.toMutableList()
         newBlocks.removeAt(index)

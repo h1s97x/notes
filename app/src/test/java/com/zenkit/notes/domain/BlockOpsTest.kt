@@ -174,10 +174,14 @@ class BlockOpsTest {
         assertEquals(emptyList(), intoCode.blocks[0].ranges)
         assertEquals(BlockType.CODE, intoCode.blocks[0].type)
 
+        // Merging a code block into the paragraph above keeps the paragraph and its styling.
         val fromCode = BlockOps.mergeWithPrevious(blocks, 3)!!
-        val para = fromCode.blocks[0]
-        assertEquals("val a = 1val b = 2", para.text)
-        assertEquals(emptyList(), para.ranges)
+        assertEquals(listOf(1L, 2L), fromCode.blocks.map { it.id })
+        assertEquals(BlockType.CODE, fromCode.blocks[0].type)
+        val para = fromCode.blocks[1]
+        assertEquals(BlockType.PARAGRAPH, para.type)
+        assertEquals("// 注释val b = 2", para.text)
+        assertEquals(listOf(InlineRange(0, 2, bold = true)), para.ranges)
     }
 
     @Test

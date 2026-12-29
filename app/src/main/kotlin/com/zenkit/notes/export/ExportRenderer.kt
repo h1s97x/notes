@@ -106,6 +106,17 @@ class ExportRenderer(context: Context, private val imageStore: ImageStore) {
         val ops = buildOps(note, theme)
         val contentHeight = (PDF_HEIGHT - PDF_MARGIN_TOP - PDF_MARGIN_BOTTOM).toFloat()
         val pages = paginate(ops, contentHeight)
+        val header = NoteExport.pdfHeaderTitle(note.title)
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#8A8A8E")
+            textSize = 8.5f
+            textAlign = Paint.Align.LEFT
+        }
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#8A8A8E")
+            textSize = 8.5f
+            textAlign = Paint.Align.CENTER
+        }
         val document = PdfDocument()
         try {
             pages.forEachIndexed { index, placed ->
@@ -114,6 +125,15 @@ class ExportRenderer(context: Context, private val imageStore: ImageStore) {
                 )
                 val canvas = page.canvas
                 canvas.drawColor(Color.WHITE)
+                if (header.isNotEmpty()) {
+                    canvas.drawText(header, PDF_MARGIN.toFloat(), 26f, headerPaint)
+                }
+                canvas.drawText(
+                    NoteExport.pdfFooterText(index + 1, pages.size),
+                    PDF_WIDTH / 2f,
+                    PDF_HEIGHT - 20f,
+                    footerPaint,
+                )
                 canvas.save()
                 canvas.translate(theme.margin, PDF_MARGIN_TOP.toFloat())
                 canvas.clipRect(0f, 0f, theme.width, contentHeight)

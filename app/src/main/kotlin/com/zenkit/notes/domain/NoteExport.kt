@@ -197,6 +197,22 @@ object NoteExport {
         }
     }
 
+    /**
+     * Single-line header repeated at the top of every PDF page. Whitespace is collapsed and
+     * overly long titles are cut by code point with an ellipsis; blank titles render nothing.
+     */
+    fun pdfHeaderTitle(title: String): String {
+        val clean = title.trim().replace(Regex("\\s+"), " ")
+        if (clean.isEmpty()) return ""
+        val codePoints = clean.codePointCount(0, clean.length)
+        if (codePoints <= PDF_HEADER_MAX_CODE_POINTS) return clean
+        val end = clean.offsetByCodePoints(0, PDF_HEADER_MAX_CODE_POINTS - 1)
+        return clean.substring(0, end) + "…"
+    }
+
+    /** Footer printed at the bottom of every PDF page. */
+    fun pdfFooterText(page: Int, total: Int): String = "第 $page 页 / 共 $total 页"
+
     fun exportFileName(
         prefix: String,
         title: String,
@@ -213,6 +229,8 @@ object NoteExport {
         val stamp = fileTimeFormat.format(Instant.ofEpochMilli(nowMillis).atZone(zone))
         return if (safe.isEmpty()) "$prefix-$stamp.$extension" else "$prefix-$safe-$stamp.$extension"
     }
+
+    private const val PDF_HEADER_MAX_CODE_POINTS = 40
 
     private fun mdCell(value: String): String = value.replace("|", "\\|").replace("\n", " ").trim()
 }

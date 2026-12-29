@@ -81,6 +81,22 @@ class NoteExportTest {
     }
 
     @Test
+    fun `pdf header and footer text follow chinese conventions`() {
+        assertEquals("周末 计划", NoteExport.pdfHeaderTitle("  周末 \n\t 计划  "))
+        assertEquals("", NoteExport.pdfHeaderTitle("   \n "))
+        val longTitle = "计".repeat(60)
+        val header = NoteExport.pdfHeaderTitle(longTitle)
+        assertEquals(40, header.codePointCount(0, header.length))
+        assertTrue(header.endsWith("…"))
+        assertEquals(39, header.dropLast(1).length)
+        // Emoji outside the BMP never gets cut in half.
+        val emoji = "😀".repeat(45)
+        val emojiHeader = NoteExport.pdfHeaderTitle(emoji)
+        assertEquals(40, emojiHeader.codePointCount(0, emojiHeader.length))
+        assertEquals("第 2 页 / 共 5 页", NoteExport.pdfFooterText(2, 5))
+    }
+
+    @Test
     fun `export file name sanitizes illegal characters`() {
         val name = NoteExport.exportFileName("便签", " 周末/计划: A?B*C ", "md", now, zone)
         val untitled = NoteExport.exportFileName("便签", "   ", "txt", now, zone)

@@ -556,20 +556,32 @@ class NotesViewModel(
     }
 
     /**
-     * Deletes image files that nothing points at anymore. If the note list cannot be read the
-     * candidates are kept on disk: leaking a file is safer than deleting one still in use.
+     * Deletes image files that nothing points at anymore. Returns false when the note list
+     * cannot be read (candidates are kept on disk: leaking a file is safer than deleting one
+     * still in use).
      */
     private suspend fun cleanupUnreferencedImages(
         candidates: Set<String>,
         extraProtected: Set<String> = emptySet(),
-    ) {
-        if (candidates.isEmpty()) return
-        val allNotes = runCatching { store.allNotes() }.getOrNull() ?: return
+    ): Boolean {
+        if (candidates.isEmpty()) return true
+        val allNotes = runCatching { store.allNotes() }.getOrNull() ?: return false
         val stillUsed = allNotes
             .flatMap { BlockOps.referencedImages(it.blocks) }
             .toSet() + extraProtected
         withContext(Dispatchers.IO) {
             candidates.filterNot { it in stillUsed }.forEach { imageStore.delete(it) }
+        }
+        return true
+    }
+
+    /** Cleans session images the live editor no longer references (for example a discarded draft). */
+    private suspend fun cleanupDetachedSessionImages() {
+        val liveRefs = BlockOps.referencedImages(_editorState.value?.blocks.orEmpty())
+        val candidates = sessionImages - liveRefs
+        if (candidates.isEmpty()) return
+        if (cleanupUnreferencedImages(candidates, liveRefs)) {
+            sessionImages.removeAll(candidates)
         }
     }
 
@@ -1421,7 +1433,15 @@ class NotesViewModel(
     private fun resetHistory() {
         history.clear()
         pendingImagePick = null
+        val leftover = sessionImages.toSet()
         sessionImages.clear()
+        if (leftover.isNotEmpty()) {
+            // Closing a draft that was never saved (for example a new note whose only image was
+            // removed before autosave ran) must still delete the image files imported this session.
+            viewModelScope.launch {
+                cleanupUnreferencedImages(leftover, BlockOps.referencedImages(_editorState.value?.blocks.orEmpty()))
+            }
+        }
     }
 
     private fun EditorUiState.toSnapshot(): DraftSnapshot = DraftSnapshot(
@@ -1487,6 +1507,9 @@ class NotesViewModel(
                                 hasUnsavedChanges = false,
                                 isSaving = false,
                             )
+                            // Removing the last image of a new note makes it blank: clean the file
+                            // right away instead of waiting for the editor to close.
+                            cleanupDetachedSessionImages()
                             break
                         }
                         val saved = saveSnapshot(current)
@@ -1547,8 +1570,9 @@ class NotesViewModel(
             // Converting or deleting an image block drops its reference; remove the file once no
             // note (including recycled ones) or the live editor still points at it.
             val liveRefs = BlockOps.referencedImages(_editorState.value?.blocks.orEmpty())
-            cleanupUnreferencedImages(removedImages, liveRefs)
-            sessionImages.removeAll(removedImages - liveRefs)
+            if (cleanupUnreferencedImages(removedImages, liveRefs)) {
+                sessionImages.removeAll(removedImages - liveRefs)
+            }
         }
         return saved
     }

@@ -79,6 +79,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -1348,6 +1353,15 @@ private fun BlockTextField(
             .focusRequester(focusRequester)
             .onFocusChanged { state ->
                 if (state.isFocused) viewModel.onBlockFocused(block.id)
+            }
+            .onPreviewKeyEvent { event ->
+                val atStart = value.selection.collapsed && value.selection.start == 0
+                if (event.type == KeyEventType.KeyDown && event.key == Key.Backspace && atStart) {
+                    viewModel.onBlockBackspaceAtStart(block.id)
+                    true
+                } else {
+                    false
+                }
             },
         textStyle = effectiveStyle,
         cursorBrush = SolidColor(palette.accent),

@@ -104,6 +104,83 @@ class BlockOpsTest {
     }
 
     @Test
+    fun `backspace at block start merges into previous text block and shifts ranges`() {
+        val blocks = listOf(
+            Block(
+                id = 1,
+                type = BlockType.PARAGRAPH,
+                text = "前半",
+                ranges = listOf(InlineRange(0, 2, bold = true)),
+            ),
+            Block(
+                id = 2,
+                type = BlockType.TODO,
+                text = "后半",
+                checked = true,
+                ranges = listOf(InlineRange(0, 2, italic = true, color = 2)),
+            ),
+            p(3, "尾巴"),
+        )
+
+        val result = BlockOps.mergeWithPrevious(blocks, 2)!!
+        assertEquals(listOf(1L, 3L), result.blocks.map { it.id })
+        val merged = result.blocks[0]
+        assertEquals(BlockType.PARAGRAPH, merged.type)
+        assertEquals("前半后半", merged.text)
+        assertEquals(1, result.focusBlockId)
+        assertEquals(2, result.cursor)
+        // Previous styling stays on "前半"; the appended run keeps its style shifted by 2.
+        assertEquals(
+            listOf(
+                InlineRange(0, 2, bold = true),
+                InlineRange(2, 4, italic = true, color = 2),
+            ),
+            merged.ranges,
+        )
+    }
+
+    @Test
+    fun `backspace merge removes empty block and refuses non text neighbours`() {
+        val emptyAfterText = listOf(p(1, "前文"), p(2, ""))
+        val merged = BlockOps.mergeWithPrevious(emptyAfterText, 2)!!
+        assertEquals(listOf(1L), merged.blocks.map { it.id })
+        assertEquals("前文", merged.blocks[0].text)
+        assertEquals(2, merged.cursor)
+
+        // First block has nothing before it.
+        assertEquals(null, BlockOps.mergeWithPrevious(emptyAfterText, 1))
+
+        // Divider / image / table are not editable text, so backspace leaves them alone.
+        val blocks = listOf(
+            p(1, "前文"),
+            Block(id = 2, type = BlockType.DIVIDER),
+            p(3, "后文"),
+            Block(id = 4, type = BlockType.TABLE, table = TableData(listOf(listOf("a")))),
+            p(5, "末尾"),
+        )
+        assertEquals(null, BlockOps.mergeWithPrevious(blocks, 3))
+        assertEquals(null, BlockOps.mergeWithPrevious(blocks, 5))
+    }
+
+    @Test
+    fun `backspace merge into code block drops inline ranges`() {
+        val blocks = listOf(
+            Block(id = 1, type = BlockType.CODE, text = "val a = 1"),
+            Block(id = 2, type = BlockType.PARAGRAPH, text = "// 注释", ranges = listOf(InlineRange(0, 2, bold = true))),
+            Block(id = 3, type = BlockType.CODE, text = "val b = 2"),
+        )
+        val intoCode = BlockOps.mergeWithPrevious(blocks, 2)!!
+        assertEquals("val a = 1// 注释", intoCode.blocks[0].text)
+        assertEquals(emptyList(), intoCode.blocks[0].ranges)
+        assertEquals(BlockType.CODE, intoCode.blocks[0].type)
+
+        val fromCode = BlockOps.mergeWithPrevious(blocks, 3)!!
+        val para = fromCode.blocks[0]
+        assertEquals("val a = 1val b = 2", para.text)
+        assertEquals(emptyList(), para.ranges)
+    }
+
+    @Test
     fun `outline lists headings with indentation levels`() {
         val blocks = listOf(
             p(1, "大标题", BlockType.HEADING1),

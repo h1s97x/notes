@@ -79,6 +79,38 @@ object BlockOps {
         return BlockEditResult(newBlocks, focusBlockId = focusBlock.id, cursor = cursor)
     }
 
+    /**
+     * Merges a block into its previous neighbour when backspace is pressed at the very start.
+     * `cursorInBlock` is the cursor offset inside the current block (normally 0); the resulting
+     * cursor lands after the previous block's text plus that offset. Only two adjacent text
+     * blocks merge: the previous block keeps its type, the current block's inline ranges are
+     * shifted to follow the appended text (code blocks never carry ranges). Returns null for
+     * the first block or when either neighbour is not editable text (divider, image, table).
+     */
+    fun mergeWithPrevious(blocks: List<Block>, blockId: Long, cursorInBlock: Int = 0): BlockEditResult? {
+        val index = indexOf(blocks, blockId)
+        if (index <= 0) return null
+        val current = blocks[index]
+        val previous = blocks[index - 1]
+        if (!previous.type.isText || !current.type.isText) return null
+        val offset = previous.text.length
+        val mergedText = previous.text + current.text
+        val mergedRanges: List<InlineRange> = when {
+            previous.type == BlockType.CODE -> emptyList()
+            current.type == BlockType.CODE -> InlineFormat.sanitize(mergedText, previous.ranges)
+            else -> InlineFormat.sanitize(
+                mergedText,
+                previous.ranges + current.ranges.map { it.copy(start = it.start + offset, end = it.end + offset) },
+            )
+        }
+        val merged = previous.copy(text = mergedText, ranges = mergedRanges)
+        val updated = blocks.toMutableList()
+        updated.removeAt(index)
+        updated[index - 1] = merged
+        val cursor = (offset + cursorInBlock.coerceIn(0, current.text.length)).coerceIn(0, mergedText.length)
+        return BlockEditResult(updated, focusBlockId = previous.id, cursor = cursor)
+    }
+
     fun convert(blocks: List<Block>, blockId: Long, type: BlockType): List<Block> =
         blocks.map { block ->
             if (block.id != blockId) block

@@ -801,6 +801,25 @@ class NotesViewModel(
         }
     }
 
+    /** Backspace at the very start of a text block: merge it into the previous text block. */
+    fun onBlockBackspaceAtStart(blockId: Long) {
+        val current = _editorState.value ?: return
+        if (current.isLoading || current.isClosing) return
+        val result = BlockOps.mergeWithPrevious(current.blocks, blockId) ?: return
+        val focusId = result.focusBlockId ?: return
+        mutateEditor {
+            it.copy(
+                blocks = result.blocks,
+                selection = BlockSelection(focusId, result.cursor, result.cursor),
+                focusedBlockId = focusId,
+                focusRequest = FocusRequest(focusId, result.cursor, ++focusNonce),
+                slash = null,
+                selectedBlockIds = emptySet(),
+                tableCursor = it.tableCursor?.takeIf { cursor -> cursor.blockId != blockId },
+            )
+        }
+    }
+
     // ---- Inline formatting ----
 
     private fun toggleFlag(block: Block, start: Int, end: Int, flag: InlineFlag): List<InlineRange> {

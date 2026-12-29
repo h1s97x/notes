@@ -91,4 +91,30 @@ class NoteTimeTest {
         assertEquals("23:30", inUtc.time)
         assertEquals(listOf(2026, 12, 28), listOf(inUtc.year, inUtc.month, inUtc.day))
     }
+
+    @Test
+    fun `future timestamps on the same day are today and later dates stay this year`() {
+        val laterToday = NoteTime.label(
+            timestampMillis = millis(2026, 12, 28, 23, 59),
+            nowMillis = millis(2026, 12, 28, 8, 0),
+            zone = zone,
+        )
+        assertEquals(NoteTimeKind.TODAY, laterToday.kind)
+        assertEquals("23:59", laterToday.time)
+
+        val tomorrow = NoteTime.label(
+            timestampMillis = millis(2026, 12, 29, 0, 0),
+            nowMillis = millis(2026, 12, 28, 23, 59),
+            zone = zone,
+        )
+        assertEquals(NoteTimeKind.THIS_YEAR, tomorrow.kind)
+        assertEquals(listOf(2026, 12, 29, "00:00"), listOf(tomorrow.year, tomorrow.month, tomorrow.day, tomorrow.time))
+
+        val nextYear = NoteTime.label(
+            timestampMillis = millis(2027, 1, 1, 0, 0),
+            nowMillis = millis(2026, 12, 31, 23, 59),
+            zone = zone,
+        )
+        assertEquals(NoteTimeKind.EARLIER, nextYear.kind)
+    }
 }

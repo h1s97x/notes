@@ -32,4 +32,18 @@ class TextUtilTest {
     fun `truncate trims trailing spaces before the ellipsis`() {
         assertEquals("ab…", TextUtil.truncate("ab cde", 3))
     }
+
+    @Test
+    fun `truncate returns empty for non positive limits and keeps short text`() {
+        assertEquals("", TextUtil.truncate("abc", -5))
+        assertEquals("", TextUtil.truncate("", 10))
+        assertEquals("a b", TextUtil.truncate("a b", 3))
+        assertEquals("a b…", TextUtil.truncate("a b cd", 3))
+    }
+
+    @Test
+    fun `collapseWhitespace handles carriage returns and tabs`() {
+        assertEquals("", TextUtil.collapseWhitespace("\r\n\t"))
+        assertEquals("a b", TextUtil.collapseWhitespace("a\r\nb"))
+    }
 }

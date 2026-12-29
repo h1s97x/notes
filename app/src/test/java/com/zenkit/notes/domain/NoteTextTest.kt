@@ -51,4 +51,25 @@ class NoteTextTest {
 
         assertEquals("😀😀😀😀…", preview)
     }
+
+    @Test
+    fun `blank explicit title falls back to first content line`() {
+        assertEquals("第一行", NoteText.displayTitle(" \u3000\t ", blocks("\n   \n  第一行  \n第二行")))
+        assertEquals("", NoteText.displayTitle(" ", emptyList()))
+    }
+
+    @Test
+    fun `explicit title is never truncated or stripped of inner content`() {
+        val longTitle = "标".repeat(40)
+        assertEquals(longTitle, NoteText.displayTitle(longTitle, blocks("正文")))
+    }
+
+    @Test
+    fun `preview skips blank lines on both ends and still respects explicit title`() {
+        val content = blocks("\n\n  \n标题\n\n  \n内容  更多 \n\n尾巴")
+
+        assertEquals("内容 更多 尾巴", NoteText.preview("", content))
+        assertEquals("标题 内容 更多 尾巴", NoteText.preview("显式标题", content))
+        assertEquals("", NoteText.preview("", blocks("\n \n　\n")))
+    }
 }

@@ -381,4 +381,77 @@ class NoteRepositoryImportTest {
         assertTrue(repository.allNotes().isEmpty())
         assertEquals(0, repository.trash.first().size)
     }
+
+    @Test
+    fun `import allocates fresh ids and never overwrites existing notes`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L })
+        repository.save(
+            Note(
+                title = "本地便签",
+                blocks = listOf(Block(id = 1L, text = "本地内容")),
+                createdAt = 10L,
+                updatedAt = 20L,
+            ),
+        )
+
+        val summary = repository.importBackup(
+            BackupPayload(
+                libraries = emptyList(),
+                notes = listOf(
+                    Note(
+                        id = 1L,
+                        title = "导入便签",
+                        blocks = listOf(Block(id = 1L, text = "导入内容")),
+                        createdAt = 30L,
+                        updatedAt = 40L,
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(1, summary.importedNotes)
+        assertEquals(0, summary.duplicates)
+        val byId = noteDao.rows.associateBy { it.id }
+        assertEquals(2, byId.size)
+        assertEquals("本地便签", byId.getValue(1L).title)
+        assertEquals("导入便签", byId.getValue(2L).title)
+        assertEquals(30L, byId.getValue(2L).createdAt)
+        assertEquals(40L, byId.getValue(2L).updatedAt)
+    }
+
+    @Test
+    fun `import merges duplicate libraries inside the backup and repoints notes`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 500L })
+
+        val summary = repository.importBackup(
+            BackupPayload(
+                libraries = listOf(
+                    Library(id = 10L, name = "Work", createdAt = 100L),
+                    Library(id = 11L, name = " work ", createdAt = 200L),
+                    Library(id = 12L, name = "生活", createdAt = 50L),
+                ),
+                notes = listOf(
+                    note("归入第一个", libraryId = 10L),
+                    note("归入同名库", libraryId = 11L),
+                    note("另一个库", libraryId = 12L),
+                ),
+            ),
+        )
+
+        assertEquals(2, summary.importedLibraries)
+        assertEquals(3, summary.importedNotes)
+        assertEquals(listOf("Work", "生活"), libraryDao.rows.map { it.name })
+        val work = libraryDao.rows.first { it.name == "Work" }
+        val life = libraryDao.rows.first { it.name == "生活" }
+        assertEquals(100L, work.createdAt)
+        assertEquals(50L, life.createdAt)
+        val byTitle = noteDao.rows.associateBy { it.title }
+        assertEquals(work.id, byTitle.getValue("归入第一个").libraryId)
+        assertEquals(work.id, byTitle.getValue("归入同名库").libraryId)
+        assertEquals(life.id, byTitle.getValue("另一个库").libraryId)
+    }
 }

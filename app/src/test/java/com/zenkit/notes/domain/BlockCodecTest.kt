@@ -145,4 +145,71 @@ class BlockCodecTest {
         assertEquals(listOf(1L, 2L, 3L, Long.MAX_VALUE), decoded.map { it.id }.sorted())
         assertTrue(decoded.all { it.id > 0L })
     }
+
+    @Test
+    fun `decode ignores non object entries and non list payloads`() {
+        assertTrue(BlockCodec.decode("{}").isEmpty())
+        assertTrue(BlockCodec.decode("null").isEmpty())
+        assertTrue(BlockCodec.decode("[]").isEmpty())
+
+        val blocks = BlockCodec.decode("[null, 5, \"x\", {\"id\": 4, \"x\": \"保留\"}]")
+        assertEquals(1, blocks.size)
+        assertEquals(4L, blocks.single().id)
+        assertEquals("保留", blocks.single().text)
+    }
+
+    @Test
+    fun `table fields tolerate loose rows and mixed cell types`() {
+        val decoded = BlockCodec.decode(
+            """
+            [
+              {"id": 1, "t": "TABLE", "tb": [["a", 2, null, true], "bad", ["b"]]},
+              {"id": 2, "t": "TABLE", "tb": []},
+              {"id": 3, "t": "TABLE", "tb": "oops"},
+              {"id": 4, "t": "PARAGRAPH", "x": "字", "tb": [["ignored"]]}
+            ]
+            """.trimIndent(),
+        )
+
+        val table = decoded[0].table!!
+        assertEquals(3, table.rowCount)
+        // JSON numbers are parsed as doubles, so integral cells stringify with a trailing ".0".
+        assertEquals(listOf("a", "2.0", "", "true"), table.rows[0])
+        assertEquals(emptyList(), table.rows[1])
+        assertEquals(listOf("b"), table.rows[2])
+        assertEquals("", table.cell(1, 0))
+        // Missing or malformed table payloads fall back to the default editable table.
+        assertEquals(TableData(), decoded[1].table)
+        assertEquals(TableData(), decoded[2].table)
+        assertNull(decoded[3].table)
+    }
+
+    @Test
+    fun `malformed ranges are dropped and clipped while inverted ones vanish`() {
+        val decoded = BlockCodec.decode(
+            """
+            [
+              {
+                "id": 1,
+                "t": "PARAGRAPH",
+                "x": "abcd",
+                "r": [
+                  null,
+                  5,
+                  {"s": 0, "e": 2},
+                  {"s": 3, "e": 1, "b": true},
+                  {"s": "x", "e": "y", "u": true},
+                  {"s": -3, "e": 1, "b": true},
+                  {"s": 2, "e": 99, "i": true}
+                ]
+              }
+            ]
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(InlineRange(0, 1, bold = true), InlineRange(2, 4, italic = true)),
+            decoded.single().ranges,
+        )
+    }
 }

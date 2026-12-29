@@ -131,4 +131,28 @@ class EditHistoryTest {
         history.record("D", coalesce = true, coalesceKey = "title", now = 100L)
         assertEquals(1, history.undoCount)
     }
+
+    @Test
+    fun `continuous typing keeps extending the coalescing window`() {
+        val history = EditHistory<String>(maxDepth = 10, coalesceWindowMs = 1_000L)
+        history.record("A", coalesce = true, coalesceKey = "title", now = 0L)
+        history.record("A1", coalesce = true, coalesceKey = "title", now = 500L)
+        history.record("A2", coalesce = true, coalesceKey = "title", now = 999L)
+        history.record("A3", coalesce = true, coalesceKey = "title", now = 1_400L)
+
+        assertEquals(1, history.undoCount)
+        assertEquals("A", history.undo("A4"))
+    }
+
+    @Test
+    fun `undo and redo clear the coalescing key so the next edit starts a new step`() {
+        val history = EditHistory<String>(maxDepth = 10, coalesceWindowMs = 1_000L)
+        history.record("A", coalesce = true, coalesceKey = "title", now = 0L)
+        history.record("B", now = 2_000L)
+        assertEquals("B", history.undo("C"))
+
+        history.record("D", coalesce = true, coalesceKey = "title", now = 2_100L)
+        assertEquals(2, history.undoCount)
+        assertEquals(0, history.redoCount)
+    }
 }

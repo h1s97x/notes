@@ -2,6 +2,7 @@ package com.zenkit.notes.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class TagParserTest {
     @Test
@@ -68,5 +69,36 @@ class TagParserTest {
 
         assertEquals("😀".repeat(12), tag)
         assertEquals(12, tag.codePointCount(0, tag.length))
+    }
+
+    @Test
+    fun `parse accepts ideographic spaces and repeated hash markers`() {
+        assertEquals(listOf("工作", "生活", "灵感"), TagParser.parse("工作　生活 ## 灵感"))
+        assertEquals(listOf("工作", "生活"), TagParser.parse("#工作#生活"))
+        assertEquals(emptyList(), TagParser.parse("# # 　"))
+    }
+
+    @Test
+    fun `codec normalizes tags and decodes legacy separators`() {
+        val encoded = TagCodec.encode(listOf(" Work ", "work", "#生活", "", "a\u0000b"))
+
+        assertEquals("Work\u001F生活\u001Fab", encoded)
+        assertEquals(listOf("Work", "生活", "ab"), TagCodec.decode(encoded))
+        // Older rows stored raw names separated by the unit separator; decoding still normalizes.
+        assertEquals(listOf("工作", "Work"), TagCodec.decode("工作\u001F工作\u001FWork"))
+        assertEquals(emptyList(), TagCodec.decode("\u001F \u001F"))
+        assertTrue(TagCodec.decode("\u001F").isEmpty())
+
+        // Encoding applies the same eight-tag cap as manual input.
+        assertEquals(8, TagCodec.encode((1..12).map { "标签$it" }).split('\u001F').size)
+    }
+
+    @Test
+    fun `append and remove handle blanks duplicates and unknown tags`() {
+        assertEquals("工作", TagParser.append("工作", "  "))
+        assertEquals("灵感", TagParser.append("", "#灵感 灵感"))
+        assertEquals("生活", TagParser.remove("Work  work   生活", "WORK"))
+        assertEquals("工作", TagParser.remove("工作", "不存在"))
+        assertEquals("", TagParser.remove("   ", "工作"))
     }
 }

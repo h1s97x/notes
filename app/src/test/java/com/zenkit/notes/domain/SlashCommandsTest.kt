@@ -61,4 +61,44 @@ class SlashCommandsTest {
         assertTrue(rest.none { it in recent })
         assertTrue(SlashCommand.IMAGE in rest)
     }
+
+    @Test
+    fun `fromName is case sensitive and every command is listed once`() {
+        assertEquals(SlashCommand.TODO, SlashCommand.fromName("TODO"))
+        assertEquals(null, SlashCommand.fromName("todo"))
+        assertEquals(null, SlashCommand.fromName(" TODO"))
+        assertEquals(null, SlashCommand.fromName(""))
+        assertEquals(SlashCommand.entries.size, SlashCommand.all.size)
+        assertEquals(SlashCommand.entries.toSet(), SlashCommand.all.toSet())
+    }
+
+    @Test
+    fun `menu caps stored recent at four and falls back to defaults when all names are invalid`() {
+        val (recent, rest) = SlashCommands.menu(listOf("CODE", "QUOTE", "TABLE", "DIVIDER", "IMAGE"))
+        assertEquals(
+            listOf(SlashCommand.CODE, SlashCommand.QUOTE, SlashCommand.TABLE, SlashCommand.DIVIDER),
+            recent,
+        )
+        assertTrue(SlashCommand.IMAGE in rest)
+        assertEquals(SlashCommand.all.size, recent.size + rest.size)
+
+        val (fallback, fallbackRest) = SlashCommands.menu(listOf("table", "unknown", ""))
+        assertEquals(SlashCommand.defaultRecent, fallback)
+        assertEquals(SlashCommand.all.size, fallback.size + fallbackRest.size)
+
+        val (deduped, _) = SlashCommands.menu(listOf("TODO", "TODO", "IMAGE"))
+        assertEquals(
+            listOf(SlashCommand.TODO, SlashCommand.IMAGE, SlashCommand.HEADING1, SlashCommand.HEADING2),
+            deduped,
+        )
+    }
+
+    @Test
+    fun `record keeps the four most recent unique commands`() {
+        val recorded = SlashCommands.record(
+            listOf("HEADING1", "HEADING2", "HEADING3", "TODO", "IMAGE"),
+            SlashCommand.CODE,
+        )
+        assertEquals(listOf("CODE", "HEADING1", "HEADING2", "HEADING3"), recorded)
+    }
 }

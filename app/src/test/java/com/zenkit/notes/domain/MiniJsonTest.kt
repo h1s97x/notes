@@ -117,4 +117,51 @@ class MiniJsonTest {
         assertEquals(raw, MiniJson.parse(encoded))
         assertTrue(MiniJson.stringify("😀").contains("😀"))
     }
+
+    @Test
+    fun `additional malformed inputs are rejected`() {
+        listOf(
+            "{",
+            "[",
+            "{\"a\":1",
+            "[1,2",
+            "{\"a\":1,}",
+            "[,1]",
+            "{\"a\" 1}",
+            "{\"a\":1 \"b\":2}",
+            "truex",
+            "nul",
+            "\"\\uZZZZ\"",
+            "\"\\u12G4\"",
+            "\"\\u123\"",
+            "]",
+            "}",
+        ).forEach { raw ->
+            assertFailsWith<IllegalArgumentException>("expected failure for: $raw") { MiniJson.parse(raw) }
+            assertNull(MiniJson.parseOrNull(raw), "expected null for: $raw")
+        }
+    }
+
+    @Test
+    fun `parseObject accepts only json objects and empty containers parse cleanly`() {
+        assertNull(MiniJson.parseObject("[]"))
+        assertNull(MiniJson.parseObject("[1]"))
+        assertNull(MiniJson.parseObject("5"))
+        assertNull(MiniJson.parseObject("\"text\""))
+        assertEquals(emptyMap<String, Any?>(), MiniJson.parse(" { } "))
+        assertEquals(emptyList<Any?>(), MiniJson.parse(" [ ] "))
+        val nested = MiniJson.parse("[[],{}]") as List<*>
+        assertEquals(emptyList<Any?>(), nested[0])
+        assertEquals(emptyMap<String, Any?>(), nested[1])
+    }
+
+    @Test
+    fun `stringify converts map keys and accepts any iterable and unknown objects`() {
+        assertEquals(
+            "{\"1\":\"a\",\"true\":null}",
+            MiniJson.stringify(linkedMapOf(1 to "a", true to null)),
+        )
+        assertEquals("[\"a\",\"b\"]", MiniJson.stringify(linkedSetOf("a", "b")))
+        assertEquals("\"x\"", MiniJson.stringify(StringBuilder("x")))
+    }
 }

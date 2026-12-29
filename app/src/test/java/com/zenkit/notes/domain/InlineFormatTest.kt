@@ -191,4 +191,72 @@ class InlineFormatTest {
             overlap,
         )
     }
+
+    @Test
+    fun `highlight toggles off and mixed selections apply instead of clearing`() {
+        val text = "hello world"
+        val highlighted = InlineFormat.setHighlight(text, emptyList(), 0, 5, highlight = 2)
+        assertEquals(listOf(InlineRange(0, 5, highlight = 2)), highlighted)
+        assertTrue(InlineFormat.setHighlight(text, highlighted, 0, 5, highlight = 2).isEmpty())
+
+        val whole = InlineFormat.setHighlight(text, highlighted, 0, 11, highlight = 2)
+        assertEquals(listOf(InlineRange(0, 11, highlight = 2)), whole)
+        // Applying highlight 0 to unstyled text produces no style-less ranges.
+        assertTrue(InlineFormat.setHighlight(text, emptyList(), 0, 5, highlight = 0).isEmpty())
+    }
+
+    @Test
+    fun `toggle flag on a partially styled selection applies the style instead of removing`() {
+        val text = "abcdef"
+        val partial = listOf(InlineRange(0, 2, bold = true))
+
+        val boldAll = InlineFormat.toggleFlag(text, partial, 0, 4, { it.bold }) { r, on -> r.copy(bold = on) }
+        assertEquals(listOf(InlineRange(0, 4, bold = true)), boldAll)
+        assertTrue(
+            InlineFormat.toggleFlag(text, boldAll, 0, 4, { it.bold }) { r, on -> r.copy(bold = on) }.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `applyRange clips out of bounds selections and keeps invalid spans as no-op`() {
+        val text = "abc"
+        assertEquals(
+            listOf(InlineRange(0, 3, bold = true)),
+            InlineFormat.applyRange(text, emptyList(), -5, 99) { it.copy(bold = true) },
+        )
+        assertTrue(InlineFormat.applyRange(text, emptyList(), 2, 1) { it.copy(bold = true) }.isEmpty())
+        assertTrue(InlineFormat.applyRange("", emptyList(), 0, 1) { it.copy(bold = true) }.isEmpty())
+
+        val styled = listOf(InlineRange(1, 2, italic = true))
+        // Styling a prefix keeps the untouched style after the applied range.
+        assertEquals(
+            listOf(InlineRange(0, 1, bold = true), InlineRange(1, 2, italic = true)),
+            InlineFormat.applyRange(text, styled, 0, 1) { it.copy(bold = true) },
+        )
+    }
+
+    @Test
+    fun `selectionAll requires full coverage of overlapping styled segments`() {
+        val text = "abcdef"
+        val ranges = listOf(InlineRange(2, 4, bold = true))
+
+        assertTrue(InlineFormat.selectionAll(text, ranges, 2, 4) { it.bold })
+        assertTrue(InlineFormat.selectionAll(text, ranges, 3, 4) { it.bold })
+        assertFalse(InlineFormat.selectionAll(text, ranges, 1, 3) { it.bold })
+        assertFalse(InlineFormat.selectionAll(text, ranges, 4, 6) { it.bold })
+    }
+
+    @Test
+    fun `adjustForEdit drops styles when text is cleared and keeps them on full replacement`() {
+        val ranges = listOf(InlineRange(0, 4, bold = true))
+        assertTrue(InlineFormat.adjustForEdit("abcd", "", ranges).isEmpty())
+        assertEquals(ranges, InlineFormat.adjustForEdit("abcd", "WXYZ", ranges))
+        // Truncating text right after a styled range keeps the range intact.
+        assertEquals(
+            listOf(InlineRange(0, 2, bold = true)),
+            InlineFormat.adjustForEdit("abcd", "ab", listOf(InlineRange(0, 2, bold = true))),
+        )
+        // Deleting part of a styled range drops it instead of drifting partially.
+        assertTrue(InlineFormat.adjustForEdit("abcd", "ab", listOf(InlineRange(1, 3, bold = true))).isEmpty())
+    }
 }

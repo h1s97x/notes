@@ -48,4 +48,13 @@ class WeekCalendarTest {
         assertTrue(leapWeek[1].isToday)
         assertEquals(1, leapWeek.count { it.isToday })
     }
+
+    @Test
+    fun `week dates are consecutive and unique across year boundary`() {
+        val week = WeekCalendar.currentWeek(LocalDate.of(2026, 12, 31))
+
+        assertEquals(7, week.map { it.date }.distinct().size)
+        week.zipWithNext().forEach { (a, b) -> assertEquals(a.date.plusDays(1), b.date) }
+        assertEquals(1, week.count { it.isToday })
+    }
 }

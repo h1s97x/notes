@@ -138,4 +138,81 @@ class BackupCodecTest {
         val blankApp = BackupCodec.decode("{\"app\":\"\",\"notes\":[]}")
         assertTrue(blankApp != null && blankApp.notes.isEmpty())
     }
+
+    @Test
+    fun `wrong field types fall back to safe defaults instead of crashing`() {
+        val payload = BackupCodec.decode(
+            """
+            {
+              "notes": [
+                {
+                  "id": "x",
+                  "title": 5,
+                  "blocks": ["not", "a", "string"],
+                  "tags": [1, true, null],
+                  "pinned": "yes",
+                  "libraryId": "4",
+                  "deletedAt": "old",
+                  "createdAt": true,
+                  "updatedAt": null
+                }
+              ],
+              "libraries": [{"id": "1", "name": 7, "createdAt": "y"}]
+            }
+            """.trimIndent(),
+        )!!
+
+        // A library without a string name is skipped.
+        assertTrue(payload.libraries.isEmpty())
+        val note = payload.notes.single()
+        assertEquals(0L, note.id)
+        assertEquals("", note.title)
+        assertTrue(note.blocks.isEmpty())
+        assertTrue(note.tags.isEmpty())
+        assertEquals(false, note.pinned)
+        assertNull(note.libraryId)
+        assertNull(note.deletedAt)
+        assertEquals(0L, note.createdAt)
+        assertEquals(0L, note.updatedAt)
+    }
+
+    @Test
+    fun `nullable containers and unknown future fields are tolerated`() {
+        val notesNull = BackupCodec.decode("{\"notes\": null, \"libraries\": [{\"name\": \"工作\"}]}")!!
+        assertTrue(notesNull.notes.isEmpty())
+        assertEquals(listOf("工作"), notesNull.libraries.map { it.name })
+
+        val librariesNull = BackupCodec.decode("{\"notes\": [{\"title\": \"甲\"}], \"libraries\": null}")!!
+        assertTrue(librariesNull.libraries.isEmpty())
+        assertEquals("甲", librariesNull.notes.single().title)
+
+        val future = BackupCodec.decode(
+            "{\"app\":\"zenkit-notes\",\"version\":99,\"future\":{\"x\":1},\"notes\":[{\"title\":\"乙\",\"extra\":true}],\"libraries\":[]}",
+        )!!
+        assertEquals("乙", future.notes.single().title)
+        assertEquals("丙", BackupCodec.decode("{\"notes\":[{\"title\":\"丙\"}]}")!!.notes.single().title)
+    }
+
+    @Test
+    fun `encode writes metadata and null optional fields round trip`() {
+        val note = Note(
+            title = "无库便签",
+            blocks = listOf(Block(id = 1, text = "正文")),
+            createdAt = 10L,
+            updatedAt = 20L,
+        )
+        val encoded = BackupCodec.encode(emptyList(), listOf(note), exportedAt = 1234L)
+        assertTrue(encoded.contains("\"app\":\"zenkit-notes\""))
+        assertTrue(encoded.contains("\"version\":1"))
+        assertTrue(encoded.contains("\"exportedAt\":1234"))
+
+        val decoded = BackupCodec.decode(encoded)!!
+        val restored = decoded.notes.single()
+        assertEquals("无库便签", restored.title)
+        assertNull(restored.libraryId)
+        assertNull(restored.deletedAt)
+        assertTrue(decoded.libraries.isEmpty())
+        assertEquals(10L, restored.createdAt)
+        assertEquals(20L, restored.updatedAt)
+    }
 }

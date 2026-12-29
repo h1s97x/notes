@@ -2452,7 +2452,11 @@ private fun TagEditDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by remember(initial) { mutableStateOf(initial) }
+    // Saved across configuration changes so typed tags and the cursor survive rotation while
+    // the dialog stays open.
+    var text by rememberSaveable(stateSaver = TextFieldValueSaver) {
+        mutableStateOf(TextFieldValue(initial, selection = TextRange(initial.length)))
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.surface,
@@ -2469,7 +2473,14 @@ private fun TagEditDialog(
                 val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
                 BasicTextField(
                     value = text,
-                    onValueChange = { raw -> text = TextUtil.takeCodePoints(raw.replace("\n", " "), 120) },
+                    onValueChange = { raw ->
+                        val limited = TextUtil.takeCodePoints(raw.text.replace("\n", " "), 120)
+                        text = if (limited != raw.text) {
+                            raw.copy(text = limited, selection = TextRange(limited.length))
+                        } else {
+                            raw
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(NotesShapes.Control)
@@ -2479,7 +2490,7 @@ private fun TagEditDialog(
                     cursorBrush = SolidColor(palette.accent),
                     decorationBox = { inner ->
                         Box {
-                            if (text.isEmpty()) {
+                            if (text.text.isEmpty()) {
                                 Text(
                                     text = stringResource(R.string.editor_tag_placeholder),
                                     style = style.copy(color = palette.muted.copy(alpha = 0.7f)),
@@ -2505,7 +2516,10 @@ private fun TagEditDialog(
                             FilterPill(
                                 text = tag,
                                 selected = false,
-                                onClick = { text = TextUtil.takeCodePoints(TagParser.append(text, tag), 120) },
+                                onClick = {
+                                    val limited = TextUtil.takeCodePoints(TagParser.append(text.text, tag), 120)
+                                    text = text.copy(text = limited, selection = TextRange(limited.length))
+                                },
                             )
                         }
                     }
@@ -2513,7 +2527,7 @@ private fun TagEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(text) }) {
+            TextButton(onClick = { onConfirm(text.text) }) {
                 Text(
                     text = stringResource(R.string.editor_tag_confirm),
                     color = palette.accent,

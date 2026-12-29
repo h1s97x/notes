@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -57,7 +58,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -89,6 +92,7 @@ import com.zenkit.notes.ui.components.NotesSnackbarHost
 import com.zenkit.notes.ui.components.PopupMenuItem
 import com.zenkit.notes.ui.components.PopupMenuSurface
 import com.zenkit.notes.ui.components.TagPill
+import com.zenkit.notes.ui.components.TextFieldValueSaver
 import com.zenkit.notes.ui.components.noteTimeText
 import com.zenkit.notes.ui.components.pressable
 import com.zenkit.notes.ui.theme.LocalNotesPalette
@@ -685,6 +689,16 @@ private fun SearchField(
     onQueryChange: (String) -> Unit,
 ) {
     val clearLabel = stringResource(R.string.search_clear)
+    // Keep the cursor / selection across configuration changes; the query itself lives in the
+    // ViewModel, but a plain String field would reset the cursor to the end on restore.
+    var value by rememberSaveable(stateSaver = TextFieldValueSaver) {
+        mutableStateOf(TextFieldValue(query, selection = TextRange(query.length)))
+    }
+    LaunchedEffect(query) {
+        if (value.text != query) {
+            value = value.copy(text = query, selection = TextRange(query.length))
+        }
+    }
     Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         Surface(
             shape = ZenKitShapes.Pill,
@@ -707,8 +721,23 @@ private fun SearchField(
                 Spacer(Modifier.width(8.dp))
                 val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
                 BasicTextField(
-                    value = query,
-                    onValueChange = { onQueryChange(TextUtil.takeCodePoints(it.replace("\n", " "), 60)) },
+                    value = value,
+                    onValueChange = { raw ->
+                        val limited = TextUtil.takeCodePoints(raw.text.replace("\n", " "), 60)
+                        val next = if (limited != raw.text) {
+                            raw.copy(
+                                text = limited,
+                                selection = TextRange(
+                                    raw.selection.start.coerceAtMost(limited.length),
+                                    raw.selection.end.coerceAtMost(limited.length),
+                                ),
+                            )
+                        } else {
+                            raw
+                        }
+                        value = next
+                        onQueryChange(next.text)
+                    },
                     modifier = Modifier.weight(1f),
                     textStyle = style,
                     singleLine = true,
@@ -731,7 +760,10 @@ private fun SearchField(
                         modifier = Modifier
                             .size(24.dp)
                             .clip(CircleShape)
-                            .clickable { onQueryChange("") }
+                            .clickable {
+                                value = TextFieldValue("", selection = TextRange(0))
+                                onQueryChange("")
+                            }
                             .semantics { contentDescription = clearLabel },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1419,7 +1451,9 @@ private fun LibrarySheet(
     onRequestDelete: (Library) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var name by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable(stateSaver = TextFieldValueSaver) {
+        mutableStateOf(TextFieldValue("", selection = TextRange(0)))
+    }
     var createError by rememberSaveable { mutableStateOf("") }
     val renameLabel = stringResource(R.string.library_rename_action, "%s")
     val libraryDeleteLabel = stringResource(R.string.library_delete_action, "%s")
@@ -1442,7 +1476,18 @@ private fun LibrarySheet(
                 BasicTextField(
                     value = name,
                     onValueChange = { raw ->
-                        name = LibraryRules.limitInput(raw)
+                        val limited = LibraryRules.limitInput(raw.text)
+                        name = if (limited != raw.text) {
+                            raw.copy(
+                                text = limited,
+                                selection = TextRange(
+                                    raw.selection.start.coerceAtMost(limited.length),
+                                    raw.selection.end.coerceAtMost(limited.length),
+                                ),
+                            )
+                        } else {
+                            raw
+                        }
                         createError = ""
                     },
                     modifier = Modifier
@@ -1455,7 +1500,7 @@ private fun LibrarySheet(
                     cursorBrush = SolidColor(palette.accent),
                     decorationBox = { inner ->
                         Box {
-                            if (name.isEmpty()) {
+                            if (name.text.isEmpty()) {
                                 Text(
                                     text = stringResource(R.string.library_name_hint),
                                     style = style.copy(color = palette.muted.copy(alpha = 0.7f)),
@@ -1470,21 +1515,21 @@ private fun LibrarySheet(
                 Surface(
                     modifier = Modifier
                         .clip(ZenKitShapes.Pill)
-                        .pressable(enabled = name.isNotBlank()) {
-                            val clean = LibraryRules.clean(name)
+                        .pressable(enabled = name.text.isNotBlank()) {
+                            val clean = LibraryRules.clean(name.text)
                             if (clean.isNotEmpty()) {
                                 if (LibraryRules.isDuplicate(clean, libraries)) {
                                     createError = clean
                                 } else {
                                     onCreate(clean)
-                                    name = ""
+                                    name = TextFieldValue("", selection = TextRange(0))
                                     createError = ""
                                 }
                             }
                         },
                     shape = ZenKitShapes.Pill,
-                    color = if (name.isNotBlank()) palette.accent else palette.surfaceAlt,
-                    contentColor = if (name.isNotBlank()) palette.onAccent else palette.muted,
+                    color = if (name.text.isNotBlank()) palette.accent else palette.surfaceAlt,
+                    contentColor = if (name.text.isNotBlank()) palette.onAccent else palette.muted,
                 ) {
                     Text(
                         text = stringResource(R.string.library_create),

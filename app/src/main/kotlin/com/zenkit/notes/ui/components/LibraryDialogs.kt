@@ -56,7 +56,10 @@ fun LibraryPickerDialog(
     onCreate: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var newName by rememberSaveable { mutableStateOf("") }
+    // Saved with cursor / selection so typing survives rotation and resizing.
+    var newName by rememberSaveable(stateSaver = TextFieldValueSaver) {
+        mutableStateOf(TextFieldValue("", selection = TextRange(0)))
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.surface,
@@ -95,7 +98,20 @@ fun LibraryPickerDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(
                         value = newName,
-                        onValueChange = { raw -> newName = LibraryRules.limitInput(raw) },
+                        onValueChange = { raw ->
+                            val limited = LibraryRules.limitInput(raw.text)
+                            newName = if (limited != raw.text) {
+                                raw.copy(
+                                    text = limited,
+                                    selection = TextRange(
+                                        raw.selection.start.coerceAtMost(limited.length),
+                                        raw.selection.end.coerceAtMost(limited.length),
+                                    ),
+                                )
+                            } else {
+                                raw
+                            }
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .clip(NotesShapes.Control)
@@ -106,7 +122,7 @@ fun LibraryPickerDialog(
                         cursorBrush = SolidColor(palette.accent),
                         decorationBox = { inner ->
                             Box {
-                                if (newName.isEmpty()) {
+                                if (newName.text.isEmpty()) {
                                     Text(
                                         text = stringResource(R.string.library_name_placeholder),
                                         style = style.copy(color = palette.muted.copy(alpha = 0.7f)),
@@ -120,14 +136,14 @@ fun LibraryPickerDialog(
                     Spacer(Modifier.width(6.dp))
                     TextButton(
                         onClick = {
-                            val clean = LibraryRules.clean(newName)
+                            val clean = LibraryRules.clean(newName.text)
                             if (clean.isNotEmpty()) onCreate(clean)
                         },
-                        enabled = newName.isNotBlank(),
+                        enabled = newName.text.isNotBlank(),
                     ) {
                         Text(
                             text = stringResource(R.string.library_create),
-                            color = if (newName.isNotBlank()) palette.accent else palette.muted.copy(alpha = 0.5f),
+                            color = if (newName.text.isNotBlank()) palette.accent else palette.muted.copy(alpha = 0.5f),
                             fontWeight = FontWeight.SemiBold,
                         )
                     }

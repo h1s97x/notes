@@ -81,19 +81,20 @@ class NoteRepository(
 
     override suspend fun importBackup(payload: BackupPayload): ImportSummary {
         val now = clock()
-        val known = libraryDao.getAll().toMutableList()
+        val known = libraryDao.getAll().map { it.toDomain() }.toMutableList()
         val libraryMap = HashMap<Long, Long>()
         var importedLibraries = 0
         for (library in payload.libraries) {
             val name = LibraryRules.clean(library.name)
             if (name.isEmpty()) continue
-            val match = known.firstOrNull { it.name == name }
+            // Same rule as manual creation: names match case-insensitively after cleaning.
+            val match = LibraryRules.findByName(name, known)
             if (match != null) {
                 libraryMap[library.id] = match.id
             } else {
-                val entity = LibraryEntity(name = name, createdAt = library.createdAt.takeIf { it > 0 } ?: now)
-                val newId = libraryDao.upsert(entity)
-                known.add(entity.copy(id = newId))
+                val createdAt = library.createdAt.takeIf { it > 0 } ?: now
+                val newId = libraryDao.upsert(LibraryEntity(name = name, createdAt = createdAt))
+                known.add(Library(id = newId, name = name, createdAt = createdAt))
                 libraryMap[library.id] = newId
                 importedLibraries++
             }

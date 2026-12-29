@@ -213,6 +213,24 @@
     <string name="format_text_color">文字颜色</string>
     <string name="format_highlight_color">高亮背景</string>
     <string name="format_color_default">默认</string>
+    <string-array name="format_color_names">
+        <item>默认</item>
+        <item>红色</item>
+        <item>橙色</item>
+        <item>黄色</item>
+        <item>绿色</item>
+        <item>蓝色</item>
+        <item>紫色</item>
+    </string-array>
+    <string-array name="format_highlight_names">
+        <item>无高亮</item>
+        <item>淡黄高亮</item>
+        <item>淡橙高亮</item>
+        <item>淡粉高亮</item>
+        <item>淡绿高亮</item>
+        <item>淡蓝高亮</item>
+        <item>淡紫高亮</item>
+    </string-array>
     <string name="format_close">关闭格式菜单</string>
 
     <string name="toolbar_edit">编辑</string>

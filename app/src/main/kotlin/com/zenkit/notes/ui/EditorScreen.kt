@@ -94,8 +94,10 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -1025,7 +1027,10 @@ private fun BlockRow(
                     )
                 }
                 .clickable { viewModel.onToggleBlockSelected(block.id) }
-                .semantics { contentDescription = handleLabel },
+                .semantics {
+                    contentDescription = handleLabel
+                    this.selected = selected
+                },
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
@@ -2033,6 +2038,9 @@ private fun FormatPanel(
         (0..6).firstOrNull { idx -> InlineFormat.selectionAll(text, ranges, start, end) { it.highlight == idx } }
     }
     val closeLabel = stringResource(R.string.format_close)
+    val colorNames = stringArrayResource(R.array.format_color_names)
+    val highlightNames = stringArrayResource(R.array.format_highlight_names)
+    val defaultColorName = stringResource(R.string.format_color_default)
 
     Surface(
         color = palette.surfaceAlt,
@@ -2092,7 +2100,7 @@ private fun FormatPanel(
                         selected = activeColor == idx,
                         ringColor = palette.accent,
                         palette = palette,
-                        label = if (idx == 0) stringResource(R.string.format_color_default) else ExportColors.textColors[idx],
+                        label = colorNames.getOrElse(idx) { defaultColorName },
                         isDefault = idx == 0,
                         onClick = { onTextColor(idx) },
                     )
@@ -2112,7 +2120,7 @@ private fun FormatPanel(
                         selected = activeHighlight == idx,
                         ringColor = palette.accent,
                         palette = palette,
-                        label = if (idx == 0) stringResource(R.string.format_color_default) else ExportColors.highlightColors[idx],
+                        label = highlightNames.getOrElse(idx) { defaultColorName },
                         isDefault = idx == 0,
                         onClick = { onHighlightColor(idx) },
                     )
@@ -2139,7 +2147,10 @@ private fun FormatFlagButton(
             .clip(CircleShape)
             .background(if (selected) palette.accentSoft else palette.surface)
             .pressable(scaleDown = 0.9f, onClick = onClick)
-            .semantics { contentDescription = description },
+            .semantics {
+                contentDescription = description
+                this.selected = selected
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -2171,7 +2182,10 @@ private fun ColorDot(
             .clip(CircleShape)
             .border(BorderStroke(if (selected) 2.dp else 0.dp, if (selected) ringColor else Color.Transparent), CircleShape)
             .pressable(scaleDown = 0.88f, onClick = onClick)
-            .semantics { contentDescription = label },
+            .semantics {
+                contentDescription = label
+                this.selected = selected
+            },
         contentAlignment = Alignment.Center,
     ) {
         Box(

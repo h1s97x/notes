@@ -1,0 +1,275 @@
+package com.zenkit.notes.testutil
+
+import android.content.ContentResolver
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import com.zenkit.notes.data.NotesStore
+import com.zenkit.notes.domain.BackupPayload
+import com.zenkit.notes.domain.ImportSummary
+import com.zenkit.notes.domain.Library
+import com.zenkit.notes.domain.Note
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import java.io.File
+
+class FakeSharedPreferences : SharedPreferences {
+    val values = mutableMapOf<String, Any?>()
+    var editCount = 0
+
+    override fun getAll(): MutableMap<String, *> = values.toMutableMap()
+
+    override fun getString(key: String?, defValue: String?): String? =
+        key?.let { values[it] } as? String ?: defValue
+
+    override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+        key?.let { values[it] } as? MutableSet<String> ?: defValues
+
+    override fun getInt(key: String?, defValue: Int): Int = key?.let { values[it] } as? Int ?: defValue
+
+    override fun getLong(key: String?, defValue: Long): Long = key?.let { values[it] } as? Long ?: defValue
+
+    override fun getFloat(key: String?, defValue: Float): Float = key?.let { values[it] } as? Float ?: defValue
+
+    override fun getBoolean(key: String?, defValue: Boolean): Boolean = key?.let { values[it] } as? Boolean ?: defValue
+
+    override fun contains(key: String?): Boolean = key != null && values.containsKey(key)
+
+    override fun edit(): SharedPreferences.Editor {
+        editCount++
+        return FakeEditor(values)
+    }
+
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+
+    private class FakeEditor(
+        private val values: MutableMap<String, Any?>,
+    ) : SharedPreferences.Editor {
+        private val updates = mutableMapOf<String, Any?>()
+        private val removals = mutableSetOf<String>()
+        private var clearAll = false
+
+        override fun putString(key: String?, value: String?): SharedPreferences.Editor = apply {
+            if (key != null) {
+                if (value == null) removals += key else updates[key] = value
+            }
+        }
+
+        override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor = apply {
+            if (key != null) {
+                if (values == null) removals += key else updates[key] = values
+            }
+        }
+
+        override fun putInt(key: String?, value: Int): SharedPreferences.Editor = apply {
+            if (key != null) updates[key] = value
+        }
+
+        override fun putLong(key: String?, value: Long): SharedPreferences.Editor = apply {
+            if (key != null) updates[key] = value
+        }
+
+        override fun putFloat(key: String?, value: Float): SharedPreferences.Editor = apply {
+            if (key != null) updates[key] = value
+        }
+
+        override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = apply {
+            if (key != null) updates[key] = value
+        }
+
+        override fun remove(key: String?): SharedPreferences.Editor = apply {
+            if (key != null) removals += key
+        }
+
+        override fun clear(): SharedPreferences.Editor = apply {
+            clearAll = true
+        }
+
+        override fun commit(): Boolean {
+            apply()
+            return true
+        }
+
+        override fun apply() {
+            if (clearAll) values.clear()
+            removals.forEach { values.remove(it) }
+            values.putAll(updates)
+        }
+    }
+}
+
+class FakeContext(
+    val prefs: FakeSharedPreferences = FakeSharedPreferences(),
+    private val filesDirectory: File,
+) : ContextWrapper(null) {
+    override fun getApplicationContext(): Context = this
+
+    override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
+
+    override fun getFilesDir(): File = filesDirectory
+
+    override fun getContentResolver(): ContentResolver = FakeContentResolver()
+
+    override fun getPackageName(): String = "com.zenkit.notes"
+}
+
+class FakeContentResolver : ContentResolver(null)
+
+class FakeNotesStore : NotesStore {
+    val notesState = MutableStateFlow<List<Note>>(emptyList())
+    val trashState = MutableStateFlow<List<Note>>(emptyList())
+    val librariesState = MutableStateFlow<List<Library>>(emptyList())
+
+    var failNotesFlow = false
+    var failTrashFlow = false
+    var failFind = false
+    var failSave = false
+    var failDelete = false
+    var failMoveToTrash = false
+    var failRestore = false
+    var failEmptyTrash = false
+    var failSaveLibrary = false
+    var failRenameLibrary = false
+    var failDeleteLibrary = false
+    var failAllNotes = false
+    var failAllLibraries = false
+    var failImport = false
+    var renameLibraryResult = true
+    var importSummary = ImportSummary(importedNotes = 0, importedLibraries = 0)
+
+    var nextNoteId = 100L
+    var nextLibraryId = 10L
+
+    val savedNotes = mutableListOf<Note>()
+    val deletedIds = mutableListOf<Long>()
+    val trashed = mutableListOf<Pair<Long, Long>>()
+    val restoredIds = mutableListOf<Long>()
+    var emptyTrashCalls = 0
+    val savedLibraries = mutableListOf<String>()
+    val renamedLibraries = mutableListOf<Pair<Long, String>>()
+    val deletedLibraries = mutableListOf<Long>()
+    val importedPayloads = mutableListOf<BackupPayload>()
+
+    override val notes: Flow<List<Note>> get() = flow {
+        if (failNotesFlow) throw IllegalStateException("notes query failed")
+        notesState.collect { emit(it) }
+    }
+
+    override val trash: Flow<List<Note>> get() = flow {
+        if (failTrashFlow) throw IllegalStateException("trash query failed")
+        trashState.collect { emit(it) }
+    }
+
+    override val libraries: Flow<List<Library>> get() = flow {
+        if (failNotesFlow) throw IllegalStateException("libraries query failed")
+        librariesState.collect { emit(it) }
+    }
+
+    fun seedNote(note: Note): Note {
+        val id = if (note.id == 0L) nextNoteId++ else note.id
+        val stored = note.copy(id = id)
+        if (stored.deletedAt != null) {
+            trashState.value = trashState.value.filterNot { it.id == id } + stored
+        } else {
+            notesState.value = notesState.value.filterNot { it.id == id } + stored
+        }
+        return stored
+    }
+
+    fun seedLibrary(library: Library): Library {
+        val id = if (library.id == 0L) nextLibraryId++ else library.id
+        val stored = library.copy(id = id)
+        librariesState.value = librariesState.value.filterNot { it.id == id } + stored
+        return stored
+    }
+
+    override suspend fun findById(id: Long): Note? {
+        if (failFind) throw IllegalStateException("find failed")
+        return notesState.value.firstOrNull { it.id == id }
+            ?: trashState.value.firstOrNull { it.id == id }
+    }
+
+    override suspend fun save(note: Note): Note {
+        if (failSave) throw IllegalStateException("save failed")
+        val id = if (note.id == 0L) nextNoteId++ else note.id
+        val stored = note.copy(id = id)
+        savedNotes += stored
+        notesState.value = notesState.value.filterNot { it.id == id } + stored
+        trashState.value = trashState.value.filterNot { it.id == id }
+        return stored
+    }
+
+    override suspend fun delete(id: Long) {
+        if (failDelete) throw IllegalStateException("delete failed")
+        deletedIds += id
+        notesState.value = notesState.value.filterNot { it.id == id }
+        trashState.value = trashState.value.filterNot { it.id == id }
+    }
+
+    override suspend fun moveToTrash(id: Long, at: Long) {
+        if (failMoveToTrash) throw IllegalStateException("moveToTrash failed")
+        trashed += id to at
+        val found = notesState.value.firstOrNull { it.id == id }
+        if (found != null) {
+            notesState.value = notesState.value.filterNot { it.id == id }
+            trashState.value = trashState.value.filterNot { it.id == id } + found.copy(deletedAt = at)
+        }
+    }
+
+    override suspend fun restore(id: Long) {
+        if (failRestore) throw IllegalStateException("restore failed")
+        restoredIds += id
+        val found = trashState.value.firstOrNull { it.id == id }
+        if (found != null) {
+            trashState.value = trashState.value.filterNot { it.id == id }
+            notesState.value = notesState.value.filterNot { it.id == id } + found.copy(deletedAt = null)
+        }
+    }
+
+    override suspend fun emptyTrash() {
+        if (failEmptyTrash) throw IllegalStateException("emptyTrash failed")
+        emptyTrashCalls++
+        trashState.value = emptyList()
+    }
+
+    override suspend fun saveLibrary(name: String): Library {
+        if (failSaveLibrary) throw IllegalStateException("saveLibrary failed")
+        savedLibraries += name
+        val library = Library(id = nextLibraryId++, name = name, createdAt = 1L)
+        librariesState.value = librariesState.value + library
+        return library
+    }
+
+    override suspend fun renameLibrary(id: Long, name: String): Boolean {
+        if (failRenameLibrary) throw IllegalStateException("renameLibrary failed")
+        if (!renameLibraryResult) return false
+        renamedLibraries += id to name
+        librariesState.value = librariesState.value.map { if (it.id == id) it.copy(name = name) else it }
+        return true
+    }
+
+    override suspend fun deleteLibrary(id: Long) {
+        if (failDeleteLibrary) throw IllegalStateException("deleteLibrary failed")
+        deletedLibraries += id
+        librariesState.value = librariesState.value.filterNot { it.id == id }
+    }
+
+    override suspend fun allNotes(): List<Note> {
+        if (failAllNotes) throw IllegalStateException("allNotes failed")
+        return (notesState.value + trashState.value).distinctBy { it.id }
+    }
+
+    override suspend fun allLibraries(): List<Library> {
+        if (failAllLibraries) throw IllegalStateException("allLibraries failed")
+        return librariesState.value
+    }
+
+    override suspend fun importBackup(payload: BackupPayload): ImportSummary {
+        if (failImport) throw IllegalStateException("import failed")
+        importedPayloads += payload
+        return importSummary
+    }
+}

@@ -1,0 +1,525 @@
+package com.zenkit.notes.ui
+
+import android.net.TestUri
+import com.zenkit.notes.domain.FontSizeOption
+import com.zenkit.notes.domain.Note
+import com.zenkit.notes.domain.NoteSort
+import com.zenkit.notes.domain.ThemeMode
+import com.zenkit.notes.export.ExportFormat
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NotesViewModelHomeTest : NotesViewModelTestSupport() {
+
+    @Test
+    fun homeAggregatesNotesTagsLibrariesAndFilters() = runTest(dispatcher) {
+        store.seedLibrary(library(1, "工作"))
+        store.seedLibrary(library(2, "生活"))
+        store.seedNote(
+            note(
+                id = 1,
+                title = "Alpha",
+                pinned = true,
+                libraryId = 1,
+                updatedAt = 300,
+                blocks = listOf(block(11, "Alpha body")),
+            ).copy(tags = listOf("work", "Study")),
+        )
+        store.seedNote(
+            note(id = 2, title = "Beta", libraryId = 2, updatedAt = 200, blocks = listOf(block(21, "Beta body")))
+                .copy(tags = listOf("home")),
+        )
+        store.seedNote(note(id = 3, title = "Old", updatedAt = 100, deletedAt = 50))
+        val vm = createVm()
+        val observer = observeHome(vm)
+
+        val initial = observer.home!!
+        assertFalse(initial.isLoading)
+        assertFalse(initial.loadFailed)
+        assertEquals(listOf(1L, 2L), initial.visibleNotes.map { it.id })
+        assertEquals(listOf("home", "Study", "work"), initial.allTags)
+        assertEquals(mapOf(1L to 1, 2L to 1), initial.libraryCounts)
+        assertEquals(1, initial.trashCount)
+        assertEquals(1, observer.trash?.size)
+        assertEquals(false, observer.trashFailed)
+        assertFalse(initial.isFiltering)
+        assertEquals(0, initial.filterCount)
+        assertNull(initial.selectedLibrary)
+
+        vm.onTogglePinnedFilter()
+        advanceUntilIdle()
+        assertTrue(observer.home!!.onlyPinned)
+        assertEquals(listOf(1L), observer.home!!.visibleNotes.map { it.id })
+        assertTrue(observer.home!!.isFiltering)
+        assertEquals(1, observer.home!!.filterCount)
+
+        vm.onTagSelected("study")
+        advanceUntilIdle()
+        assertEquals("study", observer.home!!.selectedTag)
+        assertEquals(listOf(1L), observer.home!!.visibleNotes.map { it.id })
+        assertEquals(2, observer.home!!.filterCount)
+        vm.onTagSelected("STUDY")
+        advanceUntilIdle()
+        assertNull(observer.home!!.selectedTag)
+        vm.onTagSelected(null)
+        advanceUntilIdle()
+        assertNull(observer.home!!.selectedTag)
+        vm.onTogglePinnedFilter()
+        advanceUntilIdle()
+        assertFalse(observer.home!!.onlyPinned)
+
+        vm.onLibrarySelected(2L)
+        advanceUntilIdle()
+        assertEquals(2L, observer.home!!.selectedLibraryId)
+        assertEquals("生活", observer.home!!.selectedLibrary?.name)
+        assertEquals(listOf(2L), observer.home!!.visibleNotes.map { it.id })
+        vm.onLibrarySelected(2L)
+        advanceUntilIdle()
+        assertNull(observer.home!!.selectedLibraryId)
+        vm.selectLibrary(1L)
+        advanceUntilIdle()
+        assertEquals(1L, observer.home!!.selectedLibraryId)
+        vm.selectLibrary(99L)
+        advanceUntilIdle()
+        assertNull(observer.home!!.selectedLibraryId)
+
+        vm.onSortSelected(NoteSort.TITLE)
+        advanceUntilIdle()
+        assertEquals(NoteSort.TITLE, observer.home!!.sort)
+        vm.onLayoutToggle()
+        advanceUntilIdle()
+        assertEquals(HomeLayout.GRID, observer.home!!.layout)
+        vm.onLayoutToggle()
+        advanceUntilIdle()
+        assertEquals(HomeLayout.LIST, observer.home!!.layout)
+
+        vm.onQueryChange("alp")
+        advanceUntilIdle()
+        assertEquals("alp", observer.home!!.query)
+        assertEquals(listOf(1L), observer.home!!.visibleNotes.map { it.id })
+        vm.onQueryChange("alp")
+        advanceUntilIdle()
+        assertEquals("alp", observer.home!!.query)
+        vm.onQueryChange("")
+        advanceUntilIdle()
+        assertEquals("", observer.home!!.query)
+        assertEquals(2, observer.home!!.visibleNotes.size)
+
+        vm.onQueryChange("beta")
+        advanceTimeBy(100)
+        advanceUntilIdle()
+        assertEquals(listOf(2L), observer.home!!.visibleNotes.map { it.id })
+
+        vm.onTogglePinnedFilter()
+        vm.onTagSelected("home")
+        vm.selectLibrary(1L)
+        advanceUntilIdle()
+        assertTrue(observer.home!!.isFiltering)
+        vm.onClearFilters()
+        advanceUntilIdle()
+        assertFalse(observer.home!!.isFiltering)
+        assertNull(observer.home!!.selectedTag)
+        assertNull(observer.home!!.selectedLibraryId)
+        assertFalse(observer.home!!.onlyPinned)
+        assertEquals("", observer.home!!.query)
+        assertEquals(2, observer.home!!.visibleNotes.size)
+    }
+
+    @Test
+    fun loadFailuresSurfaceFlagsAndRetryRecovers() = runTest(dispatcher) {
+        store.failNotesFlow = true
+        store.failTrashFlow = true
+        val vm = createVm()
+        val observer = observeHome(vm)
+
+        assertEquals(true, observer.home!!.loadFailed)
+        assertEquals(true, observer.trashFailed)
+        assertFalse(observer.home!!.isLoading)
+
+        store.failNotesFlow = false
+        store.failTrashFlow = false
+        store.seedNote(note(id = 1, title = "Recovered"))
+        vm.retryHomeLoad()
+        advanceUntilIdle()
+
+        assertEquals(false, observer.home!!.loadFailed)
+        assertEquals(false, observer.trashFailed)
+        assertEquals(listOf(1L), observer.home!!.visibleNotes.map { it.id })
+    }
+
+    @Test
+    fun navigationAndSettingsDelegateToStore() {
+        val vm = createVm()
+        assertEquals(AppScreen.HOME, vm.screen.value)
+        vm.openTrash()
+        assertEquals(AppScreen.TRASH, vm.screen.value)
+        vm.openSettings()
+        assertEquals(AppScreen.SETTINGS, vm.screen.value)
+        vm.openHome()
+        assertEquals(AppScreen.HOME, vm.screen.value)
+
+        vm.setThemeMode(ThemeMode.DARK)
+        vm.setFontSize(FontSizeOption.LARGE)
+        vm.setGestureGuard(true)
+        vm.setAutoSave(true)
+
+        assertEquals(ThemeMode.DARK, vm.settings.value.themeMode)
+        assertEquals(FontSizeOption.LARGE, vm.settings.value.fontSize)
+        assertTrue(vm.settings.value.gestureGuard)
+        assertTrue(vm.settings.value.autoSave)
+        assertEquals(settingsStore.settings.value, vm.settings.value)
+        assertEquals(settingsStore.recentSlash.value, vm.recentSlash.value)
+    }
+
+    @Test
+    fun noteActionsPersistAndEmitEvents() = runTest(dispatcher) {
+        val active = store.seedNote(note(id = 1, title = "A"))
+        store.seedNote(note(id = 2, title = "Trashed", deletedAt = 5))
+        val vm = createVm()
+        val events = collectEvents(vm)
+        now = 999L
+
+        vm.toggleNotePinned(active)
+        advanceUntilIdle()
+        assertTrue(store.notesState.value.first { it.id == 1L }.pinned)
+        assertEquals(999L, store.notesState.value.first { it.id == 1L }.updatedAt)
+        assertTrue(events.isEmpty())
+
+        vm.toggleNotePinned(active)
+        advanceUntilIdle()
+        assertFalse(store.notesState.value.first { it.id == 1L }.pinned)
+
+        vm.moveNoteToTrash(active)
+        advanceUntilIdle()
+        assertEquals(listOf(1L to 999L), store.trashed)
+        assertEquals(listOf(NotesEvent.NoteTrashed), events.toList())
+        events.clear()
+
+        vm.restoreNote(active)
+        advanceUntilIdle()
+        assertEquals(listOf(1L), store.restoredIds)
+        assertEquals(listOf(NotesEvent.NoteRestored), events.toList())
+        events.clear()
+
+        vm.purgeNote(active)
+        advanceUntilIdle()
+        assertEquals(listOf(1L), store.deletedIds)
+        assertEquals(listOf(NotesEvent.NotePurged), events.toList())
+        events.clear()
+
+        vm.emptyTrash()
+        advanceUntilIdle()
+        assertEquals(1, store.emptyTrashCalls)
+        assertEquals(listOf(NotesEvent.TrashEmptied), events.toList())
+    }
+
+    @Test
+    fun noteActionFailuresAndEdgeCasesEmitActionFailed() = runTest(dispatcher) {
+        val active = store.seedNote(note(id = 1, title = "A"))
+        val trashed = store.seedNote(note(id = 2, title = "T", deletedAt = 5))
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        vm.toggleNotePinned(Note(id = 404, title = "missing"))
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+
+        vm.toggleNotePinned(trashed)
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+
+        store.failFind = true
+        vm.toggleNotePinned(active)
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failFind = false
+        events.clear()
+
+        store.failSave = true
+        vm.toggleNotePinned(active)
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failSave = false
+        events.clear()
+
+        store.failMoveToTrash = true
+        vm.moveNoteToTrash(active)
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failMoveToTrash = false
+        events.clear()
+
+        store.failRestore = true
+        vm.restoreNote(active)
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failRestore = false
+        events.clear()
+
+        store.failDelete = true
+        vm.purgeNote(active)
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failDelete = false
+        events.clear()
+
+        store.failAllNotes = true
+        vm.emptyTrash()
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        assertEquals(0, store.emptyTrashCalls)
+        store.failAllNotes = false
+        events.clear()
+
+        store.failEmptyTrash = true
+        vm.emptyTrash()
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failEmptyTrash = false
+    }
+
+    @Test
+    fun libraryCreateRenameDeleteAndErrors() = runTest(dispatcher) {
+        store.seedLibrary(library(1, "工作"))
+        store.seedLibrary(library(2, "生活"))
+        val vm = createVm()
+        val events = collectEvents(vm)
+        observeHome(vm)
+
+        vm.createLibrary("   ")
+        advanceUntilIdle()
+        assertTrue(store.savedLibraries.isEmpty())
+        assertTrue(events.isEmpty())
+
+        vm.createLibrary(" 新库 ")
+        advanceUntilIdle()
+        assertEquals(listOf("新库"), store.savedLibraries)
+        assertEquals(listOf(NotesEvent.LibrarySaved), events.toList())
+        events.clear()
+
+        vm.createLibrary("新库")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.LibraryExists("新库")), events.toList())
+        events.clear()
+
+        store.failAllLibraries = true
+        vm.createLibrary("别的")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failAllLibraries = false
+        events.clear()
+
+        store.failSaveLibrary = true
+        vm.createLibrary("失败库")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failSaveLibrary = false
+        events.clear()
+
+        vm.renameLibrary(1, "  ")
+        advanceUntilIdle()
+        assertTrue(store.renamedLibraries.isEmpty())
+        vm.renameLibrary(1, "工作")
+        advanceUntilIdle()
+        assertTrue(store.renamedLibraries.isEmpty())
+        vm.renameLibrary(404, "不存在")
+        advanceUntilIdle()
+        assertTrue(store.renamedLibraries.isEmpty())
+
+        vm.renameLibrary(1, "职场")
+        advanceUntilIdle()
+        assertEquals(listOf(1L to "职场"), store.renamedLibraries)
+        assertEquals(listOf(NotesEvent.LibraryRenamed("职场")), events.toList())
+        events.clear()
+
+        vm.renameLibrary(1, "生活")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.LibraryExists("生活")), events.toList())
+        events.clear()
+
+        store.renameLibraryResult = false
+        vm.renameLibrary(1, "教育")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.renameLibraryResult = true
+        events.clear()
+
+        store.failAllLibraries = true
+        vm.renameLibrary(1, "教育")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failAllLibraries = false
+        events.clear()
+
+        store.failRenameLibrary = true
+        vm.renameLibrary(1, "教育")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failRenameLibrary = false
+        events.clear()
+
+        vm.selectLibrary(1L)
+        advanceUntilIdle()
+        vm.deleteLibrary(1)
+        advanceUntilIdle()
+        assertEquals(listOf(1L), store.deletedLibraries)
+        assertEquals(listOf(NotesEvent.LibraryDeleted), events.toList())
+        events.clear()
+
+        store.failDeleteLibrary = true
+        vm.deleteLibrary(2)
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failDeleteLibrary = false
+    }
+
+    @Test
+    fun moveNoteToLibraryAndNewLibrary() = runTest(dispatcher) {
+        store.seedLibrary(library(2, "生活"))
+        store.seedLibrary(library(3, "灵感"))
+        val active = store.seedNote(note(id = 1, title = "A"))
+        store.seedNote(note(id = 2, title = "Trashed", deletedAt = 9))
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        vm.moveNoteToLibrary(active, null)
+        advanceUntilIdle()
+        assertTrue(store.savedNotes.isEmpty())
+        assertTrue(events.isEmpty())
+
+        store.failFind = true
+        vm.moveNoteToLibrary(active, 2L)
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failFind = false
+        events.clear()
+
+        vm.moveNoteToLibrary(Note(id = 404), 2L)
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+        vm.moveNoteToLibrary(Note(id = 2), 2L)
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+
+        vm.moveNoteToLibrary(active, 99L)
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        events.clear()
+
+        store.failAllLibraries = true
+        vm.moveNoteToLibrary(active, 2L)
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failAllLibraries = false
+        events.clear()
+
+        vm.moveNoteToLibrary(active, 2L)
+        advanceUntilIdle()
+        assertEquals(2L, store.notesState.value.first { it.id == 1L }.libraryId)
+        assertEquals(listOf(NotesEvent.NoteLibraryChanged("生活")), events.toList())
+        events.clear()
+
+        vm.moveNoteToLibrary(active.copy(libraryId = 2L), null)
+        advanceUntilIdle()
+        assertNull(store.notesState.value.first { it.id == 1L }.libraryId)
+        assertEquals(listOf(NotesEvent.NoteLibraryChanged(null)), events.toList())
+        events.clear()
+
+        store.failSave = true
+        vm.moveNoteToLibrary(active, 2L)
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failSave = false
+        events.clear()
+
+        vm.moveNoteToNewLibrary(active, "  ")
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+
+        store.failFind = true
+        vm.moveNoteToNewLibrary(active, "新")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failFind = false
+        events.clear()
+
+        vm.moveNoteToNewLibrary(Note(id = 404), "新")
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+        vm.moveNoteToNewLibrary(Note(id = 2), "新")
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+
+        store.failAllLibraries = true
+        vm.moveNoteToNewLibrary(active, "新")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failAllLibraries = false
+        events.clear()
+
+        vm.moveNoteToNewLibrary(active, "生活")
+        advanceUntilIdle()
+        assertEquals(2L, store.notesState.value.first { it.id == 1L }.libraryId)
+        assertEquals(listOf(NotesEvent.NoteLibraryChanged("生活")), events.toList())
+        events.clear()
+
+        vm.moveNoteToNewLibrary(active, "新库")
+        advanceUntilIdle()
+        assertEquals(listOf("新库"), store.savedLibraries)
+        assertEquals(listOf(NotesEvent.NoteLibraryChanged("新库")), events.toList())
+        events.clear()
+
+        store.failSaveLibrary = true
+        vm.moveNoteToNewLibrary(active, "无法创建")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failSaveLibrary = false
+        events.clear()
+
+        store.failSave = true
+        vm.moveNoteToNewLibrary(active, "生活")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failSave = false
+    }
+
+    @Test
+    fun exportAndBackupFailurePathsEmitEvents() = runTest(dispatcher) {
+        val vm = createVm()
+        val events = collectEvents(vm)
+        val uri = TestUri()
+
+        vm.exportCurrentNote(ExportFormat.TXT, uri)
+        advanceUntilIdle()
+        assertTrue(events.isEmpty())
+
+        vm.openNewNote()
+        vm.exportCurrentNote(ExportFormat.MARKDOWN, uri)
+        awaitTrue { events.contains(NotesEvent.ExportFailed) }
+        assertFalse(vm.exporting.value)
+
+        now = 777L
+        store.seedNote(note(id = 1, title = "A"))
+        store.seedLibrary(library(1, "工作"))
+        vm.exportBackup(uri)
+        awaitTrue { events.count { it == NotesEvent.ExportFailed } == 2 }
+        assertFalse(vm.exporting.value)
+
+        vm.importBackup(uri)
+        awaitTrue { events.contains(NotesEvent.BackupImportFailed) }
+        assertFalse(vm.exporting.value)
+
+        events.clear()
+        store.failAllNotes = true
+        vm.exportBackup(uri)
+        awaitTrue { events.contains(NotesEvent.ExportFailed) }
+        store.failAllNotes = false
+        assertFalse(vm.exporting.value)
+    }
+}

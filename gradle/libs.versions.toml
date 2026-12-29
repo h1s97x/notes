@@ -7,6 +7,7 @@ compose = "1.7.8"
 composeMaterial3 = "1.4.0"
 lifecycle = "2.10.0"
 room = "2.8.5"
+coroutines = "1.11.0"
 zenkitCommon = "v0.1.0"
 kover = "0.9.11"
 ktlint = "15.0.1"
@@ -27,6 +28,7 @@ lifecycle-viewModelCompose = { module = "androidx.lifecycle:lifecycle-viewmodel-
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 zenkit-common = { module = "com.github.h1s97x:common", version.ref = "zenkitCommon" }
 
 [bundles]

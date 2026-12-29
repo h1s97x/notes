@@ -247,4 +247,67 @@ class BlockOpsTest {
         assertEquals(setOf("a.jpg", "b.jpg"), BlockOps.referencedImages(withImages))
         assertFalse(BlockOps.referencedImages(blocks).isNotEmpty())
     }
+
+    @Test
+    fun `converting away from image drops stale references`() {
+        val image = listOf(Block(id = 1, type = BlockType.IMAGE, images = listOf("a.jpg")))
+        val paragraph = BlockOps.convert(image, 1, BlockType.PARAGRAPH)
+        assertEquals(BlockType.PARAGRAPH, paragraph[0].type)
+        assertTrue(paragraph[0].images.isEmpty())
+        assertTrue(BlockOps.referencedImages(paragraph).isEmpty())
+
+        // Converting the paragraph back to an image must not resurrect a deleted file name.
+        val back = BlockOps.convert(paragraph, 1, BlockType.IMAGE)
+        assertTrue(back[0].images.isEmpty())
+        assertEquals(null, back[0].table)
+
+        val table = listOf(
+            Block(
+                id = 2,
+                type = BlockType.TABLE,
+                images = listOf("stale.jpg"),
+                table = TableData(listOf(listOf("a"))),
+                checked = true,
+            ),
+        )
+        val code = BlockOps.convert(table, 2, BlockType.CODE)
+        assertTrue(code[0].images.isEmpty())
+        assertEquals(null, code[0].table)
+        assertFalse(code[0].checked)
+        assertTrue(code[0].ranges.isEmpty())
+    }
+
+    @Test
+    fun `appending images clears text ranges table and checked state`() {
+        val source = Block(
+            id = 1,
+            type = BlockType.PARAGRAPH,
+            text = "旧文字",
+            ranges = listOf(InlineRange(0, 1, bold = true)),
+            checked = true,
+        )
+        val updated = BlockOps.appendImagesToBlock(listOf(source), 1, listOf("a.jpg")).single()
+
+        assertEquals(BlockType.IMAGE, updated.type)
+        assertEquals(listOf("a.jpg"), updated.images)
+        assertEquals("", updated.text)
+        assertTrue(updated.ranges.isEmpty())
+        assertFalse(updated.checked)
+        assertEquals(null, updated.table)
+    }
+
+    @Test
+    fun `remove table also clears stray image references`() {
+        val table = Block(
+            id = 2,
+            type = BlockType.TABLE,
+            images = listOf("stale.jpg"),
+            table = TableData(listOf(listOf("a", "b"))),
+        )
+        val updated = BlockOps.removeTable(listOf(table), 2).single()
+        assertEquals(BlockType.PARAGRAPH, updated.type)
+        assertTrue(updated.images.isEmpty())
+        assertEquals(null, updated.table)
+        assertTrue(BlockOps.referencedImages(listOf(updated)).isEmpty())
+    }
 }

@@ -117,19 +117,32 @@ object BlockOps {
             else when (type) {
                 BlockType.TABLE -> block.copy(
                     type = type,
+                    images = emptyList(),
                     table = if (block.type == BlockType.TABLE && block.table != null) block.table
                     else TableData(listOf(listOf("", ""), listOf("", ""))),
                 )
                 BlockType.IMAGE -> block.copy(
                     type = type,
-                    images = block.images,
+                    images = if (block.type == BlockType.IMAGE) block.images else emptyList(),
                     text = "",
                     ranges = emptyList(),
                     table = null,
+                    checked = false,
                 )
-                BlockType.CODE -> block.copy(type = type, ranges = emptyList(), checked = false)
-                BlockType.DIVIDER -> block.copy(type = type, checked = false)
-                else -> block.copy(type = type, table = null)
+                BlockType.CODE -> block.copy(
+                    type = type,
+                    images = emptyList(),
+                    table = null,
+                    ranges = emptyList(),
+                    checked = false,
+                )
+                BlockType.DIVIDER -> block.copy(
+                    type = type,
+                    images = emptyList(),
+                    table = null,
+                    checked = false,
+                )
+                else -> block.copy(type = type, images = emptyList(), table = null)
             }
         }
 
@@ -172,7 +185,14 @@ object BlockOps {
 
     fun appendImagesToBlock(blocks: List<Block>, blockId: Long, names: List<String>): List<Block> =
         blocks.map { block ->
-            if (block.id == blockId) block.copy(type = BlockType.IMAGE, images = (block.images + names).distinct(), text = "", ranges = emptyList())
+            if (block.id == blockId) block.copy(
+                type = BlockType.IMAGE,
+                images = (block.images + names).distinct(),
+                text = "",
+                ranges = emptyList(),
+                table = null,
+                checked = false,
+            )
             else block
         }
 
@@ -220,7 +240,14 @@ object BlockOps {
     /** Deletes a whole table by turning its block back into an empty paragraph. */
     fun removeTable(blocks: List<Block>, blockId: Long): List<Block> = blocks.map { block ->
         if (block.id != blockId || block.type != BlockType.TABLE) block
-        else block.copy(type = BlockType.PARAGRAPH, text = "", ranges = emptyList(), checked = false, table = null)
+        else block.copy(
+            type = BlockType.PARAGRAPH,
+            text = "",
+            ranges = emptyList(),
+            checked = false,
+            images = emptyList(),
+            table = null,
+        )
     }
 
     fun copyText(blocks: List<Block>, ids: Set<Long>): String {

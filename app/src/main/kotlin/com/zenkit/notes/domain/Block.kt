@@ -93,9 +93,10 @@ data class Block(
 ) {
     val isBlank: Boolean
         get() = when (type) {
-            BlockType.DIVIDER, BlockType.IMAGE -> false
+            BlockType.DIVIDER -> false
+            BlockType.IMAGE -> images.isEmpty()
             BlockType.TABLE -> table?.rows?.any { row -> row.any { it.isNotBlank() } } != true
-            else -> text.isBlank() && !checked
+            else -> text.isBlank() && !(type == BlockType.TODO && checked)
         }
 }
 
@@ -160,7 +161,9 @@ object Blocks {
         for (block in blocks) {
             val text = plainText(block)
             count += visibleLength(text)
-            if (block.type != BlockType.DIVIDER && (text.isNotBlank() || block.type == BlockType.IMAGE)) {
+            if (block.type != BlockType.DIVIDER &&
+                (text.isNotBlank() || (block.type == BlockType.IMAGE && block.images.isNotEmpty()))
+            ) {
                 blockCount++
             }
         }

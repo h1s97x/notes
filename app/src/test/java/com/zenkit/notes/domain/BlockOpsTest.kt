@@ -246,6 +246,29 @@ class BlockOpsTest {
         assertEquals(listOf("a.jpg", "b.jpg"), withImages[0].images)
         assertEquals(setOf("a.jpg", "b.jpg"), BlockOps.referencedImages(withImages))
         assertFalse(BlockOps.referencedImages(blocks).isNotEmpty())
+
+        // Removing the last image leaves an empty image block that is treated as blank.
+        val emptied = BlockOps.removeImage(withImages, 1, "a.jpg").single()
+        assertEquals(listOf("b.jpg"), emptied.images)
+        assertFalse(emptied.isBlank)
+        val lastRemoved = BlockOps.removeImage(listOf(emptied), 1, "b.jpg").single()
+        assertTrue(lastRemoved.images.isEmpty())
+        assertTrue(lastRemoved.isBlank)
+    }
+
+    @Test
+    fun `converting blocks clears stale checked flags`() {
+        val checkedTodo = Block(id = 1, type = BlockType.TODO, text = "", checked = true)
+        assertFalse(BlockOps.convert(listOf(checkedTodo), 1, BlockType.PARAGRAPH)[0].checked)
+        assertFalse(BlockOps.convert(listOf(checkedTodo), 1, BlockType.HEADING1)[0].checked)
+        assertFalse(BlockOps.convert(listOf(checkedTodo), 1, BlockType.BULLET)[0].checked)
+
+        val table = BlockOps.convert(listOf(checkedTodo), 1, BlockType.TABLE)[0]
+        assertEquals(BlockType.TABLE, table.type)
+        assertFalse(table.checked)
+        // A todo target keeps an existing checked flag; the other text types never carry it.
+        assertTrue(BlockOps.convert(listOf(checkedTodo), 1, BlockType.TODO)[0].checked)
+        assertFalse(BlockOps.convert(listOf(table), 1, BlockType.TODO)[0].checked)
     }
 
     @Test

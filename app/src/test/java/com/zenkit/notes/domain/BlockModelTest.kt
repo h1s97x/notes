@@ -20,6 +20,22 @@ class BlockModelTest {
         assertFalse(Block(id = 1, type = BlockType.TABLE, table = TableData(listOf(listOf(" ", "x")))).isBlank)
         // A table block without data is treated as blank rather than crashing.
         assertTrue(Block(id = 1, type = BlockType.TABLE, table = null).isBlank)
+        // An image block with no images left is blank; a stale checked flag on other types is ignored.
+        assertTrue(Block(id = 1, type = BlockType.IMAGE).isBlank)
+        assertTrue(Block(id = 1, type = BlockType.IMAGE, images = emptyList()).isBlank)
+        assertTrue(Block(id = 1, type = BlockType.HEADING1, checked = true).isBlank)
+    }
+
+    @Test
+    fun `empty image blocks are skipped in document stats`() {
+        val blocks = listOf(
+            Block(id = 1, type = BlockType.IMAGE, images = emptyList()),
+            Block(id = 2, type = BlockType.IMAGE, images = listOf("a.jpg")),
+        )
+
+        val stats = Blocks.stats("", blocks)
+        assertEquals(1, stats.blockCount)
+        assertEquals(0, stats.wordCount)
     }
 
     @Test

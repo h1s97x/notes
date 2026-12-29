@@ -123,6 +123,7 @@ object BlockOps {
                     images = emptyList(),
                     table = if (block.type == BlockType.TABLE && block.table != null) block.table
                     else TableData(listOf(listOf("", ""), listOf("", ""))),
+                    checked = false,
                 )
                 BlockType.IMAGE -> block.copy(
                     type = type,
@@ -145,7 +146,12 @@ object BlockOps {
                     table = null,
                     checked = false,
                 )
-                else -> block.copy(type = type, images = emptyList(), table = null)
+                else -> block.copy(
+                    type = type,
+                    images = emptyList(),
+                    table = null,
+                    checked = if (type == BlockType.TODO) block.checked else false,
+                )
             }
         }
 

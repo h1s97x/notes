@@ -21,6 +21,18 @@ class NoteDraftPolicyTest {
         assertFalse(NoteDraftPolicy.isBlankDraft("", listOf(Block(id = 1, type = BlockType.IMAGE, images = listOf("a.jpg"))), emptyList()))
         assertFalse(NoteDraftPolicy.isBlankDraft("", listOf(Block(id = 1, type = BlockType.TODO, checked = true)), emptyList()))
         assertTrue(NoteDraftPolicy.isBlankDraft("", listOf(Block(id = 1, type = BlockType.TABLE, table = TableData())), emptyList()))
+        // Removing the last image leaves an empty placeholder block; it is not content on its own.
+        assertTrue(NoteDraftPolicy.isBlankDraft("", listOf(Block(id = 1, type = BlockType.IMAGE)), emptyList()))
+    }
+
+    @Test
+    fun `stale checked flags on non todo blocks do not make a draft non blank`() {
+        val stale = listOf(
+            Block(id = 1, type = BlockType.HEADING1, checked = true),
+            Block(id = 2, type = BlockType.PARAGRAPH, checked = true),
+        )
+        assertTrue(NoteDraftPolicy.isBlankDraft("", stale, emptyList()))
+        assertFalse(NoteDraftPolicy.isBlankDraft("", stale + Block(id = 3, type = BlockType.TODO, checked = true), emptyList()))
     }
 
     @Test

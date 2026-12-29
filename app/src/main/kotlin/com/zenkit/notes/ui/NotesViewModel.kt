@@ -1020,8 +1020,9 @@ class NotesViewModel(
                     newBlockId = com.zenkit.notes.domain.Blocks.nextId(blocks)
                     val inserted = mutableListOf(com.zenkit.notes.domain.Blocks.paragraph(newBlockId, target))
                     if (target == BlockType.DIVIDER) {
-                        inserted.add(Block(id = newBlockId + 1, type = BlockType.PARAGRAPH))
-                        trailingId = newBlockId + 1
+                        val paragraphId = com.zenkit.notes.domain.Blocks.nextId(blocks + Block(id = newBlockId))
+                        inserted.add(Block(id = paragraphId, type = BlockType.PARAGRAPH))
+                        trailingId = paragraphId
                     }
                     blocks = BlockOps.insertAfter(blocks, BlockOps.indexOf(blocks, block.id), inserted)
                 }
@@ -1132,13 +1133,9 @@ class NotesViewModel(
         val current = _editorState.value ?: return
         val block = current.blocks.firstOrNull { it.id == blockId } ?: return
         if (name !in block.images) return
-        val blocks = BlockOps.removeImage(current.blocks, blockId, name)
-        mutateEditor { it.copy(blocks = blocks) }
-        viewModelScope.launch {
-            // The editor may still hold unsaved references, so protect everything currently shown.
-            val localRefs = BlockOps.referencedImages(_editorState.value?.blocks ?: blocks)
-            cleanupUnreferencedImages(setOf(name), localRefs)
-        }
+        // The file is cleaned when the note is saved, not here: undo could still restore the block
+        // that references it before any save happens.
+        mutateEditor { it.copy(blocks = BlockOps.removeImage(it.blocks, blockId, name)) }
     }
 
     // ---- Block operations ----

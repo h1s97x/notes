@@ -456,8 +456,8 @@ class NotesViewModel(
 
     fun emptyTrash() {
         viewModelScope.launch {
-            val removed = runCatching { store.allNotes().filter { it.isTrashed } }.getOrDefault(emptyList())
             persistMutex.withLock {
+                val removed = runCatching { store.allNotes().filter { it.isTrashed } }.getOrDefault(emptyList())
                 if (runCatching { store.emptyTrash() }.isSuccess) {
                     cleanupImages(removed)
                     _events.tryEmit(NotesEvent.TrashEmptied)
@@ -549,11 +549,22 @@ class NotesViewModel(
     }
 
     private suspend fun cleanupImages(removed: List<Note>) {
-        val candidates = removed.flatMap { BlockOps.referencedImages(it.blocks) }.toSet()
+        cleanupUnreferencedImages(removed.flatMap { BlockOps.referencedImages(it.blocks) }.toSet())
+    }
+
+    /**
+     * Deletes image files that nothing points at anymore. If the note list cannot be read the
+     * candidates are kept on disk: leaking a file is safer than deleting one still in use.
+     */
+    private suspend fun cleanupUnreferencedImages(
+        candidates: Set<String>,
+        extraProtected: Set<String> = emptySet(),
+    ) {
         if (candidates.isEmpty()) return
-        val stillUsed = runCatching { store.allNotes() }.getOrDefault(emptyList())
+        val allNotes = runCatching { store.allNotes() }.getOrNull() ?: return
+        val stillUsed = allNotes
             .flatMap { BlockOps.referencedImages(it.blocks) }
-            .toSet()
+            .toSet() + extraProtected
         withContext(Dispatchers.IO) {
             candidates.filterNot { it in stillUsed }.forEach { imageStore.delete(it) }
         }
@@ -1120,13 +1131,9 @@ class NotesViewModel(
         val blocks = BlockOps.removeImage(current.blocks, blockId, name)
         mutateEditor { it.copy(blocks = blocks) }
         viewModelScope.launch {
-            val stillUsed = runCatching { store.allNotes() }.getOrDefault(emptyList())
-                .flatMap { BlockOps.referencedImages(it.blocks) }
-                .toSet()
-            val localUsed = BlockOps.referencedImages(blocks)
-            if (name !in stillUsed && name !in localUsed) {
-                withContext(Dispatchers.IO) { imageStore.delete(name) }
-            }
+            // The editor may still hold unsaved references, so protect everything currently shown.
+            val localRefs = BlockOps.referencedImages(_editorState.value?.blocks ?: blocks)
+            cleanupUnreferencedImages(setOf(name), localRefs)
         }
     }
 
@@ -1534,12 +1541,7 @@ class NotesViewModel(
         if (removedImages.isNotEmpty()) {
             // Converting or deleting an image block drops its reference; remove the file once no
             // note (including recycled ones) points at it anymore.
-            val stillUsed = runCatching { store.allNotes() }.getOrDefault(emptyList())
-                .flatMap { BlockOps.referencedImages(it.blocks) }
-                .toSet()
-            withContext(Dispatchers.IO) {
-                removedImages.filterNot { it in stillUsed }.forEach { imageStore.delete(it) }
-            }
+            cleanupUnreferencedImages(removedImages)
         }
         return saved
     }

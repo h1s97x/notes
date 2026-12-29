@@ -67,6 +67,21 @@ class BlockCodecTest {
     }
 
     @Test
+    fun `non image blocks ignore stray image references`() {
+        val decoded = BlockCodec.decode(
+            """
+            [
+              {"id": 1, "t": "PARAGRAPH", "x": "字", "im": ["stale.jpg"]},
+              {"id": 2, "t": "IMAGE", "im": ["a.jpg"]}
+            ]
+            """.trimIndent(),
+        )
+
+        assertTrue(decoded[0].images.isEmpty())
+        assertEquals(listOf("a.jpg"), decoded[1].images)
+    }
+
+    @Test
     fun `duplicate or invalid ids are replaced and blank image names dropped`() {
         val decoded = BlockCodec.decode(
             """

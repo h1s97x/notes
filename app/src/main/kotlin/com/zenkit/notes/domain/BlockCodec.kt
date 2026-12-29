@@ -44,7 +44,11 @@ object BlockCodec {
                 text = text,
                 ranges = if (type == BlockType.CODE) emptyList() else InlineFormat.sanitize(text, ranges),
                 checked = obj.bool("ck"),
-                images = obj.list("im").mapNotNull { (it as? String)?.takeIf(String::isNotBlank) },
+                images = if (type == BlockType.IMAGE) {
+                    obj.list("im").mapNotNull { (it as? String)?.takeIf(String::isNotBlank) }
+                } else {
+                    emptyList()
+                },
                 table = if (type == BlockType.TABLE) table?.takeIf { it.rowCount > 0 } ?: TableData() else null,
             )
         }

@@ -15,6 +15,8 @@ class NoteRepository(
     private val dao: NoteDao,
     private val libraryDao: LibraryDao,
     private val clock: () -> Long = System::currentTimeMillis,
+    // Runs the block atomically in production (Room transaction); tests pass their own runner.
+    private val transaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
 ) : NotesStore {
     override val notes: Flow<List<Note>> = dao.observeActive().map { entities ->
         NoteSorter.sorted(entities.map { it.toDomain() })
@@ -74,8 +76,12 @@ class NoteRepository(
     }
 
     override suspend fun deleteLibrary(id: Long) {
-        dao.clearLibrary(id)
-        libraryDao.deleteById(id)
+        // Clearing memberships and deleting the library row must be atomic so a crash in between
+        // never leaves notes pointing at a missing library or leaves an empty library behind.
+        transaction {
+            dao.clearLibrary(id)
+            libraryDao.deleteById(id)
+        }
     }
 
     override suspend fun allNotes(): List<Note> = dao.findAll().map { it.toDomain() }
@@ -83,6 +89,14 @@ class NoteRepository(
     override suspend fun allLibraries(): List<Library> = libraryDao.getAll().map { it.toDomain() }
 
     override suspend fun importBackup(payload: BackupPayload): ImportSummary {
+        var summary: ImportSummary? = null
+        // One transaction for the whole import: a write failure midway rolls back imported
+        // libraries and notes instead of leaving a half-imported backup behind.
+        transaction { summary = importBackupLocked(payload) }
+        return checkNotNull(summary) { "transaction did not run" }
+    }
+
+    private suspend fun importBackupLocked(payload: BackupPayload): ImportSummary {
         val now = clock()
         val known = libraryDao.getAll().map { it.toDomain() }.toMutableList()
         val libraryMap = HashMap<Long, Long>()

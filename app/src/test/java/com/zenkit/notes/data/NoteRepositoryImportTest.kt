@@ -17,6 +17,7 @@ import kotlin.test.assertTrue
 
 private class FakeNoteDao : NoteDao {
     val rows = mutableListOf<NoteEntity>()
+    var failOnUpsertTitle: String? = null
     private var nextId = 1L
 
     override fun observeActive(): Flow<List<NoteEntity>> = flow { emit(rows.filter { it.deletedAt == null }) }
@@ -25,6 +26,9 @@ private class FakeNoteDao : NoteDao {
     override suspend fun findById(id: Long): NoteEntity? = rows.firstOrNull { it.id == id }
 
     override suspend fun upsert(note: NoteEntity): Long {
+        if (failOnUpsertTitle != null && note.title == failOnUpsertTitle) {
+            throw IllegalStateException("simulated disk full")
+        }
         val id = if (note.id != 0L) note.id else nextId++
         rows.removeAll { it.id == id }
         rows.add(note.copy(id = id))
@@ -59,6 +63,7 @@ private class FakeNoteDao : NoteDao {
 
 private class FakeLibraryDao : LibraryDao {
     val rows = mutableListOf<LibraryEntity>()
+    var failOnDelete: Boolean = false
     private var nextId = 1L
 
     override fun observeAll(): Flow<List<LibraryEntity>> = flow { emit(rows.toList()) }
@@ -79,7 +84,31 @@ private class FakeLibraryDao : LibraryDao {
     }
 
     override suspend fun deleteById(id: Long) {
+        if (failOnDelete) throw IllegalStateException("simulated delete failure")
         rows.removeAll { it.id == id }
+    }
+}
+
+/** Counts transaction runs and restores fake DAO snapshots on failure, mimicking Room rollback. */
+private class TransactionRecorder(
+    private val noteDao: FakeNoteDao,
+    private val libraryDao: FakeLibraryDao,
+) {
+    var runs = 0
+
+    val runner: suspend (suspend () -> Unit) -> Unit = { block ->
+        runs++
+        val notes = noteDao.rows.toList()
+        val libraries = libraryDao.rows.toList()
+        try {
+            block()
+        } catch (error: Throwable) {
+            noteDao.rows.clear()
+            noteDao.rows.addAll(notes)
+            libraryDao.rows.clear()
+            libraryDao.rows.addAll(libraries)
+            throw error
+        }
     }
 }
 
@@ -346,6 +375,60 @@ class NoteRepositoryImportTest {
         assertNull(notes.getValue("库内便签").libraryId)
         assertEquals(2L, notes.getValue("其他库便签").libraryId)
         assertEquals("库内便签", notes.getValue("库内便签").blocks.single().text)
+    }
+
+    @Test
+    fun `deleteLibrary runs in one transaction and rolls back membership when delete fails`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        libraryDao.rows.add(LibraryEntity(id = 1L, name = "工作", createdAt = 10L))
+        val tx = TransactionRecorder(noteDao, libraryDao)
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L }, transaction = tx.runner)
+        repository.save(note("库内便签", libraryId = 1L))
+
+        libraryDao.failOnDelete = true
+        assertFailsWith<IllegalStateException> { repository.deleteLibrary(1L) }
+
+        assertEquals(1, tx.runs)
+        // The membership update made before the failure is rolled back together with the delete.
+        assertEquals(1L, repository.findById(1L)?.libraryId)
+        assertEquals(listOf("工作"), libraryDao.rows.map { it.name })
+
+        libraryDao.failOnDelete = false
+        repository.deleteLibrary(1L)
+        assertEquals(2, tx.runs)
+        assertNull(repository.findById(1L)?.libraryId)
+        assertTrue(libraryDao.rows.isEmpty())
+    }
+
+    @Test
+    fun `importBackup runs in one transaction and rolls back partial writes on failure`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val tx = TransactionRecorder(noteDao, libraryDao)
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 500L }, transaction = tx.runner)
+        val payload = BackupPayload(
+            libraries = listOf(Library(id = 1L, name = "工作", createdAt = 100L)),
+            notes = listOf(
+                note("第一条入库", libraryId = 1L),
+                note("第二条写失败"),
+            ),
+        )
+
+        noteDao.failOnUpsertTitle = "第二条写失败"
+        assertFailsWith<IllegalStateException> { repository.importBackup(payload) }
+
+        assertEquals(1, tx.runs)
+        // Neither the library nor the first note may survive a failed import.
+        assertTrue(libraryDao.rows.isEmpty())
+        assertTrue(noteDao.rows.isEmpty())
+
+        noteDao.failOnUpsertTitle = null
+        val summary = repository.importBackup(payload)
+        assertEquals(2, tx.runs)
+        assertEquals(1, summary.importedLibraries)
+        assertEquals(2, summary.importedNotes)
+        assertEquals(2, noteDao.rows.size)
     }
 
     @Test

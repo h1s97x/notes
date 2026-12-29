@@ -30,13 +30,16 @@ abstract class NotesDatabase : RoomDatabase() {
                         "name TEXT NOT NULL, " +
                         "createdAt INTEGER NOT NULL)",
                 )
+                val legacy = ArrayList<Pair<Long, String>>()
                 db.query("SELECT id, content FROM notes").use { cursor ->
                     while (cursor.moveToNext()) {
-                        val id = cursor.getLong(0)
-                        val content = cursor.getString(1) ?: ""
-                        val blocks = BlockCodec.encode(BlockCodec.fromLegacyContent(content))
-                        db.execSQL("UPDATE notes SET blocks = ? WHERE id = ?", arrayOf<Any>(blocks, id))
+                        legacy.add(cursor.getLong(0) to (cursor.getString(1) ?: ""))
                     }
+                }
+                // Write after the cursor is closed so updates never touch an open result window.
+                for ((id, content) in legacy) {
+                    val blocks = BlockCodec.encode(BlockCodec.fromLegacyContent(content))
+                    db.execSQL("UPDATE notes SET blocks = ? WHERE id = ?", arrayOf<Any>(blocks, id))
                 }
             }
         }

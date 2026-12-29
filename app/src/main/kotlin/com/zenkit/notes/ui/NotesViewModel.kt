@@ -1234,19 +1234,21 @@ class NotesViewModel(
         val clean = LibraryRules.clean(name)
         if (clean.isEmpty()) return
         viewModelScope.launch {
-            val existing = runCatching {
-                LibraryRules.findByName(clean, store.allLibraries())
-            }.getOrNull()
-            if (existing != null) {
-                if (_editorState.value != null) setEditorLibrary(existing.id)
-                _events.tryEmit(NotesEvent.LibraryExists(existing.name))
-                return@launch
+            persistMutex.withLock {
+                val existing = runCatching {
+                    LibraryRules.findByName(clean, store.allLibraries())
+                }.getOrNull()
+                if (existing != null) {
+                    if (_editorState.value != null) setEditorLibrary(existing.id)
+                    _events.tryEmit(NotesEvent.LibraryExists(existing.name))
+                    return@withLock
+                }
+                val library = runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@withLock
+                if (_editorState.value != null) {
+                    setEditorLibrary(library.id)
+                }
+                _events.tryEmit(NotesEvent.LibrarySaved)
             }
-            val library = runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@launch
-            if (_editorState.value != null) {
-                setEditorLibrary(library.id)
-            }
-            _events.tryEmit(NotesEvent.LibrarySaved)
         }
     }
 

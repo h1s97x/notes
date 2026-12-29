@@ -27,4 +27,5 @@ data class ImportSummary(
     val importedNotes: Int,
     val importedLibraries: Int,
     val skipped: Int = 0,
+    val duplicates: Int = 0,
 )

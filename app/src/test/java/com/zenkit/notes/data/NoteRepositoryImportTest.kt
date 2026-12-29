@@ -126,6 +126,48 @@ class NoteRepositoryImportTest {
     }
 
     @Test
+    fun `import skips notes already present and duplicates inside the backup`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val existing = Note(
+            title = "已有便签",
+            blocks = listOf(Block(id = 1L, text = "已有便签")),
+            createdAt = 123L,
+            updatedAt = 456L,
+        )
+        noteDao.rows.add(existing.toEntity())
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L })
+
+        val fresh = Note(
+            title = "新便签",
+            blocks = listOf(Block(id = 5L, text = "新便签")),
+            createdAt = 10L,
+            updatedAt = 20L,
+        )
+        val summary = repository.importBackup(
+            BackupPayload(
+                libraries = emptyList(),
+                notes = listOf(
+                    // Same title, timestamps and content as the local note.
+                    existing.copy(id = 99L),
+                    fresh,
+                    // Repeated entry inside the same backup file.
+                    fresh.copy(id = 100L),
+                    // Same title and content but edited later: this is a newer copy, keep it.
+                    existing.copy(id = 101L, updatedAt = 999L),
+                    Note(title = "  ", blocks = listOf(Block(id = 1L, text = " "))),
+                ),
+            ),
+        )
+
+        assertEquals(2, summary.importedNotes)
+        assertEquals(2, summary.duplicates)
+        assertEquals(1, summary.skipped)
+        assertEquals(0, summary.importedLibraries)
+        assertEquals(listOf("已有便签", "新便签", "已有便签"), noteDao.rows.map { it.title })
+    }
+
+    @Test
     fun `import keeps notes pointing at missing libraries unassigned`() = runBlocking {
         val noteDao = FakeNoteDao()
         val libraryDao = FakeLibraryDao()

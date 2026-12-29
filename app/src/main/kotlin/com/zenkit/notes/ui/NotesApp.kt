@@ -105,12 +105,15 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                 NotesEvent.BackupImportFailed -> context.getString(R.string.import_failed)
                 is NotesEvent.BackupExported ->
                     context.getString(R.string.backup_exported, event.noteCount)
-                is NotesEvent.BackupImported ->
-                    if (event.skipped > 0) {
+                is NotesEvent.BackupImported -> when {
+                    event.skipped > 0 && event.duplicates > 0 ->
+                        context.getString(R.string.import_success_skipped_duplicates, event.notes, event.libraries, event.skipped, event.duplicates)
+                    event.skipped > 0 ->
                         context.getString(R.string.import_success_skipped, event.notes, event.libraries, event.skipped)
-                    } else {
-                        context.getString(R.string.import_success, event.notes, event.libraries)
-                    }
+                    event.duplicates > 0 ->
+                        context.getString(R.string.import_success_duplicates, event.notes, event.libraries, event.duplicates)
+                    else -> context.getString(R.string.import_success, event.notes, event.libraries)
+                }
                 is NotesEvent.PickImages -> null
             }
             if (message != null) {

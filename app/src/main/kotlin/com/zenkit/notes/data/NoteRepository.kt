@@ -1,6 +1,7 @@
 package com.zenkit.notes.data
 
 import com.zenkit.notes.domain.BackupPayload
+import com.zenkit.notes.domain.Block
 import com.zenkit.notes.domain.ImportSummary
 import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.LibraryRules
@@ -99,8 +100,13 @@ class NoteRepository(
                 importedLibraries++
             }
         }
+        // Fingerprints cover title, timestamps and full block content (ignoring local ids),
+        // so importing the same backup twice or repeating entries inside one backup is skipped.
+        val seen = HashSet<NoteFingerprint>()
+        dao.findAll().map { it.toDomain() }.forEach { seen.add(it.fingerprint()) }
         var importedNotes = 0
         var skipped = 0
+        var duplicates = 0
         for (note in payload.notes) {
             if (note.title.isBlank() && note.blocks.all { it.isBlank }) {
                 skipped++
@@ -108,6 +114,11 @@ class NoteRepository(
             }
             val createdAt = note.createdAt.takeIf { it > 0 } ?: now
             val updatedAt = note.updatedAt.takeIf { it > 0 } ?: createdAt
+            val fingerprint = NoteFingerprint(note.title, createdAt, updatedAt, note.blocks)
+            if (!seen.add(fingerprint)) {
+                duplicates++
+                continue
+            }
             val copyNote = Note(
                 id = 0L,
                 title = note.title,
@@ -126,6 +137,17 @@ class NoteRepository(
             importedNotes = importedNotes,
             importedLibraries = importedLibraries,
             skipped = skipped,
+            duplicates = duplicates,
         )
     }
+
+    private data class NoteFingerprint(
+        val title: String,
+        val createdAt: Long,
+        val updatedAt: Long,
+        val blocks: List<Block>,
+    )
+
+    private fun Note.fingerprint(): NoteFingerprint =
+        NoteFingerprint(title, createdAt, updatedAt, blocks)
 }

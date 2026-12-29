@@ -296,6 +296,8 @@
     <string name="import_backup_launch">选择备份文件</string>
     <string name="import_success">已导入 %1$d 篇笔记、%2$d 个笔记库</string>
     <string name="import_success_skipped">已导入 %1$d 篇笔记、%2$d 个笔记库，跳过 %3$d 篇空白</string>
+    <string name="import_success_duplicates">已导入 %1$d 篇笔记、%2$d 个笔记库，跳过 %3$d 篇重复</string>
+    <string name="import_success_skipped_duplicates">已导入 %1$d 篇笔记、%2$d 个笔记库，跳过 %3$d 篇空白、%4$d 篇重复</string>
     <string name="import_failed">备份文件无法识别或已损坏</string>
     <string name="backup_exported">已导出全部备份（%1$d 篇笔记）</string>
 

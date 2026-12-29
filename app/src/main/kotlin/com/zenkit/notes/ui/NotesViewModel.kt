@@ -160,7 +160,12 @@ sealed interface NotesEvent {
     data class LibraryRenamed(val name: String) : NotesEvent
     data class NoteLibraryChanged(val libraryName: String?) : NotesEvent
     data class BackupExported(val noteCount: Int) : NotesEvent
-    data class BackupImported(val notes: Int, val libraries: Int, val skipped: Int) : NotesEvent
+    data class BackupImported(
+        val notes: Int,
+        val libraries: Int,
+        val skipped: Int,
+        val duplicates: Int = 0,
+    ) : NotesEvent
     data object BackupImportFailed : NotesEvent
     data object ExportFailed : NotesEvent
     data class ExportDone(val format: ExportFormat, val truncated: Boolean) : NotesEvent
@@ -549,6 +554,7 @@ class NotesViewModel(
                         notes = summary.importedNotes,
                         libraries = summary.importedLibraries,
                         skipped = summary.skipped,
+                        duplicates = summary.duplicates,
                     ),
                 )
             }

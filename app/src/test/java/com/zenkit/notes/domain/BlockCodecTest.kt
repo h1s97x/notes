@@ -2,6 +2,7 @@ package com.zenkit.notes.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -64,6 +65,25 @@ class BlockCodecTest {
         assertTrue(BlockCodec.decode("").isEmpty())
         assertTrue(BlockCodec.decode("[{\"t\":\"UNKNOWN\"}]").single().type == BlockType.PARAGRAPH)
         assertNull(MiniJson.parseObject("{broken"))
+    }
+
+    @Test
+    fun `checked flag is only kept on todo blocks`() {
+        val decoded = BlockCodec.decode(
+            """
+            [
+              {"id": 1, "t": "PARAGRAPH", "x": "字", "ck": true},
+              {"id": 2, "t": "TODO", "x": "待办", "ck": true},
+              {"id": 3, "t": "IMAGE", "im": ["a.jpg"], "ck": true},
+              {"id": 4, "t": "TODO", "x": "未办", "ck": false}
+            ]
+            """.trimIndent(),
+        )
+
+        assertFalse(decoded[0].checked)
+        assertTrue(decoded[1].checked)
+        assertFalse(decoded[2].checked)
+        assertFalse(decoded[3].checked)
     }
 
     @Test

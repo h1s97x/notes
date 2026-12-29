@@ -286,6 +286,11 @@ class BlockOpsTest {
         // A todo target keeps an existing checked flag; the other text types never carry it.
         assertTrue(BlockOps.convert(listOf(checkedTodo), 1, BlockType.TODO)[0].checked)
         assertFalse(BlockOps.convert(listOf(table), 1, BlockType.TODO)[0].checked)
+
+        // Only an existing todo keeps its checked state; a stale flag on other types is dropped.
+        val stray = Block(id = 2, type = BlockType.PARAGRAPH, text = "x", checked = true)
+        assertFalse(BlockOps.convert(listOf(stray), 2, BlockType.TODO)[0].checked)
+        assertFalse(BlockOps.convert(listOf(stray), 2, BlockType.PARAGRAPH)[0].checked)
     }
 
     @Test

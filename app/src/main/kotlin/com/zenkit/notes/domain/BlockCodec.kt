@@ -49,7 +49,7 @@ object BlockCodec {
                 type = type,
                 text = text,
                 ranges = if (type == BlockType.CODE) emptyList() else InlineFormat.sanitize(text, ranges),
-                checked = obj.bool("ck"),
+                checked = obj.bool("ck") && type == BlockType.TODO,
                 images = if (type == BlockType.IMAGE) {
                     obj.list("im").mapNotNull { (it as? String)?.takeIf(String::isNotBlank) }
                 } else {

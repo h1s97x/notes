@@ -150,7 +150,7 @@ object BlockOps {
                     type = type,
                     images = emptyList(),
                     table = null,
-                    checked = if (type == BlockType.TODO) block.checked else false,
+                    checked = if (type == BlockType.TODO && block.type == BlockType.TODO) block.checked else false,
                 )
             }
         }

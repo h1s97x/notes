@@ -172,6 +172,57 @@ class NoteRepositoryImportTest {
     }
 
     @Test
+    fun `import deduplicates notes whose blocks only differ by local ids`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val existing = Note(
+            title = "同内容",
+            blocks = listOf(
+                Block(id = 1L, text = "第一段"),
+                Block(id = 2L, text = "第二段"),
+            ),
+            createdAt = 10L,
+            updatedAt = 20L,
+        )
+        noteDao.rows.add(existing.toEntity())
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L })
+
+        val summary = repository.importBackup(
+            BackupPayload(
+                libraries = emptyList(),
+                notes = listOf(
+                    existing.copy(
+                        id = 50L,
+                        blocks = listOf(
+                            Block(id = 40L, text = "第一段"),
+                            Block(id = 41L, text = "第二段"),
+                        ),
+                    ),
+                    existing.copy(
+                        id = 51L,
+                        blocks = listOf(
+                            Block(id = 7L, text = "第一段"),
+                            Block(id = 8L, text = "第二段"),
+                        ),
+                    ),
+                    existing.copy(
+                        id = 52L,
+                        blocks = listOf(
+                            Block(id = 9L, text = "第一段"),
+                            Block(id = 10L, text = "改过的第二段"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(1, summary.importedNotes)
+        assertEquals(2, summary.duplicates)
+        assertEquals(0, summary.skipped)
+        assertEquals(listOf("同内容", "同内容"), noteDao.rows.map { it.title })
+    }
+
+    @Test
     fun `import keeps tag only notes and still skips fully blank drafts`() = runBlocking {
         val noteDao = FakeNoteDao()
         val libraryDao = FakeLibraryDao()

@@ -118,7 +118,7 @@ class NoteRepository(
             }
             val createdAt = note.createdAt.takeIf { it > 0 } ?: now
             val updatedAt = note.updatedAt.takeIf { it > 0 } ?: createdAt
-            val fingerprint = NoteFingerprint(note.title, createdAt, updatedAt, note.blocks)
+            val fingerprint = fingerprintOf(note.title, createdAt, updatedAt, note.blocks)
             if (!seen.add(fingerprint)) {
                 duplicates++
                 continue
@@ -152,6 +152,19 @@ class NoteRepository(
         val blocks: List<Block>,
     )
 
+    private fun fingerprintOf(
+        title: String,
+        createdAt: Long,
+        updatedAt: Long,
+        blocks: List<Block>,
+    ): NoteFingerprint = NoteFingerprint(
+        title = title,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        // Block ids are local row keys; two copies with identical content still match.
+        blocks = blocks.map { it.copy(id = 0L) },
+    )
+
     private fun Note.fingerprint(): NoteFingerprint =
-        NoteFingerprint(title, createdAt, updatedAt, blocks)
+        fingerprintOf(title, createdAt, updatedAt, blocks)
 }

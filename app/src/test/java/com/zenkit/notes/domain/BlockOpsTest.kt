@@ -512,6 +512,22 @@ class BlockOpsTest {
     }
 
     @Test
+    fun `copy text skips empty image and table blocks without leaving blank lines`() {
+        val blocks = listOf(
+            p(1, "前"),
+            Block(id = 2, type = BlockType.IMAGE),
+            Block(id = 3, type = BlockType.TABLE, table = null),
+            Block(id = 4, type = BlockType.TABLE, table = TableData(emptyList())),
+            p(5, "后"),
+            Block(id = 6, type = BlockType.IMAGE, images = listOf("a.jpg")),
+        )
+        val all = blocks.mapTo(HashSet()) { it.id }
+
+        assertEquals("前\n后\n[图片]", BlockOps.copyText(blocks, all))
+        assertTrue(BlockOps.copyText(blocks, setOf(2L, 3L, 4L)).isEmpty())
+    }
+
+    @Test
     fun `split on newlines keeps head styling and does not leak ranges into new blocks`() {
         val blocks = listOf(
             Block(

@@ -267,7 +267,11 @@ object BlockOps {
     }
 
     fun copyText(blocks: List<Block>, ids: Set<Long>): String {
-        val ordered = blocks.filter { it.id in ids }
+        val ordered = blocks.filter { block ->
+            block.id in ids &&
+                !(block.type == BlockType.IMAGE && block.images.isEmpty()) &&
+                !(block.type == BlockType.TABLE && (block.table == null || block.table.rowCount == 0))
+        }
         var number = 1
         return ordered.joinToString("\n") { block ->
             if (block.type != BlockType.NUMBERED) number = 1

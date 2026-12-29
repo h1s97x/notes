@@ -187,6 +187,9 @@ sealed interface NotesEvent {
     data object ExportFailed : NotesEvent
     data class ExportDone(val format: ExportFormat, val truncated: Boolean) : NotesEvent
     data object NoteLoadFailed : NotesEvent
+
+    /** A pin / move / trash / library action failed to persist; nothing was changed. */
+    data object ActionFailed : NotesEvent
 }
 
 class NotesViewModel(
@@ -465,9 +468,16 @@ class NotesViewModel(
             persistMutex.withLock {
                 // Reload inside the lock so a stale UI snapshot cannot overwrite fields that
                 // other queued actions (library moves, editor saves) just changed.
-                val latest = runCatching { store.findById(note.id) }.getOrNull() ?: return@withLock
+                val reloaded = runCatching { store.findById(note.id) }
+                if (reloaded.isFailure) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
+                val latest = reloaded.getOrNull() ?: return@withLock
                 if (latest.isTrashed) return@withLock
-                runCatching { store.save(latest.copy(pinned = !latest.pinned, updatedAt = clock())) }
+                if (runCatching { store.save(latest.copy(pinned = !latest.pinned, updatedAt = clock())) }.isFailure) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                }
             }
         }
     }
@@ -477,6 +487,8 @@ class NotesViewModel(
             persistMutex.withLock {
                 if (runCatching { store.moveToTrash(note.id, clock()) }.isSuccess) {
                     _events.tryEmit(NotesEvent.NoteTrashed)
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
                 }
             }
         }
@@ -487,6 +499,8 @@ class NotesViewModel(
             persistMutex.withLock {
                 if (runCatching { store.restore(note.id) }.isSuccess) {
                     _events.tryEmit(NotesEvent.NoteRestored)
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
                 }
             }
         }
@@ -498,6 +512,8 @@ class NotesViewModel(
                 if (runCatching { store.delete(note.id) }.isSuccess) {
                     cleanupImages(listOf(note))
                     _events.tryEmit(NotesEvent.NotePurged)
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
                 }
             }
         }
@@ -508,10 +524,16 @@ class NotesViewModel(
             persistMutex.withLock {
                 // If the trashed notes cannot be read, abort instead of purging without
                 // knowing which image files become unreferenced (they would leak forever).
-                val removed = runCatching { store.allNotes().filter { it.isTrashed } }.getOrNull() ?: return@withLock
+                val removed = runCatching { store.allNotes().filter { it.isTrashed } }.getOrNull()
+                if (removed == null) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
                 if (runCatching { store.emptyTrash() }.isSuccess) {
                     cleanupImages(removed)
                     _events.tryEmit(NotesEvent.TrashEmptied)
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
                 }
             }
         }
@@ -522,13 +544,19 @@ class NotesViewModel(
         if (clean.isEmpty()) return
         viewModelScope.launch {
             persistMutex.withLock {
-                val all = runCatching { store.allLibraries() }.getOrDefault(emptyList())
+                val all = runCatching { store.allLibraries() }.getOrNull()
+                if (all == null) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
                 if (LibraryRules.isDuplicate(clean, all)) {
                     _events.tryEmit(NotesEvent.LibraryExists(clean))
                     return@withLock
                 }
                 if (runCatching { store.saveLibrary(clean) }.isSuccess) {
                     _events.tryEmit(NotesEvent.LibrarySaved)
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
                 }
             }
         }
@@ -539,7 +567,11 @@ class NotesViewModel(
         if (clean.isEmpty()) return
         viewModelScope.launch {
             persistMutex.withLock {
-                val all = runCatching { store.allLibraries() }.getOrDefault(emptyList())
+                val all = runCatching { store.allLibraries() }.getOrNull()
+                if (all == null) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
                 val current = all.firstOrNull { it.id == id } ?: return@withLock
                 if (current.name == clean) return@withLock
                 if (LibraryRules.isDuplicate(clean, all, excludeId = id)) {
@@ -548,6 +580,8 @@ class NotesViewModel(
                 }
                 if (runCatching { store.renameLibrary(id, clean) }.getOrDefault(false)) {
                     _events.tryEmit(NotesEvent.LibraryRenamed(clean))
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
                 }
             }
         }
@@ -559,6 +593,8 @@ class NotesViewModel(
                 if (runCatching { store.deleteLibrary(id) }.isSuccess) {
                     if (selectedLibraryId.value == id) selectedLibraryId.value = null
                     _events.tryEmit(NotesEvent.LibraryDeleted)
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
                 }
             }
         }
@@ -569,17 +605,27 @@ class NotesViewModel(
         if (note.libraryId == libraryId) return
         viewModelScope.launch {
             persistMutex.withLock {
-                val latest = runCatching { store.findById(note.id) }.getOrNull() ?: return@withLock
+                val reloaded = runCatching { store.findById(note.id) }
+                if (reloaded.isFailure) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
+                val latest = reloaded.getOrNull() ?: return@withLock
                 if (latest.isTrashed) return@withLock
                 val libraryName = if (libraryId == null) {
                     null
                 } else {
-                    val found = runCatching { store.allLibraries().firstOrNull { it.id == libraryId } }.getOrNull()
-                        ?: return@withLock
+                    val found = runCatching { store.allLibraries() }.getOrNull()?.firstOrNull { it.id == libraryId }
+                    if (found == null) {
+                        _events.tryEmit(NotesEvent.ActionFailed)
+                        return@withLock
+                    }
                     found.name
                 }
                 if (runCatching { store.save(latest.copy(libraryId = libraryId)) }.isSuccess) {
                     _events.tryEmit(NotesEvent.NoteLibraryChanged(libraryName))
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
                 }
             }
         }
@@ -591,13 +637,28 @@ class NotesViewModel(
         if (clean.isEmpty()) return
         viewModelScope.launch {
             persistMutex.withLock {
-                val latest = runCatching { store.findById(note.id) }.getOrNull() ?: return@withLock
+                val reloaded = runCatching { store.findById(note.id) }
+                if (reloaded.isFailure) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
+                val latest = reloaded.getOrNull() ?: return@withLock
                 if (latest.isTrashed) return@withLock
-                val all = runCatching { store.allLibraries() }.getOrDefault(emptyList())
+                val all = runCatching { store.allLibraries() }.getOrNull()
+                if (all == null) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
                 val existing = LibraryRules.findByName(clean, all)
-                val library = existing ?: runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@withLock
+                val library = existing ?: runCatching { store.saveLibrary(clean) }.getOrNull()
+                if (library == null) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
                 if (runCatching { store.save(latest.copy(libraryId = library.id)) }.isSuccess) {
                     _events.tryEmit(NotesEvent.NoteLibraryChanged(library.name))
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
                 }
             }
         }
@@ -1329,15 +1390,22 @@ class NotesViewModel(
         val session = _editorState.value?.sessionId ?: return
         viewModelScope.launch {
             persistMutex.withLock {
-                val existing = runCatching {
-                    LibraryRules.findByName(clean, store.allLibraries())
-                }.getOrNull()
+                val all = runCatching { store.allLibraries() }.getOrNull()
+                if (all == null) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
+                val existing = LibraryRules.findByName(clean, all)
                 if (existing != null) {
                     applyEditorLibrary(session, existing.id)
                     _events.tryEmit(NotesEvent.LibraryExists(existing.name))
                     return@withLock
                 }
-                val library = runCatching { store.saveLibrary(clean) }.getOrNull() ?: return@withLock
+                val library = runCatching { store.saveLibrary(clean) }.getOrNull()
+                if (library == null) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
                 applyEditorLibrary(session, library.id)
                 _events.tryEmit(NotesEvent.LibrarySaved)
             }

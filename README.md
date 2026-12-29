@@ -51,7 +51,7 @@
 ./gradlew :app:testDebugUnitTest
 ```
 
-应用依赖同套件的共享设计库 `com.zenkit:common`（0.1.0）。它默认从本地 Maven 仓库解析；如果本机只有该库的源码目录，可在命令后追加 `-PzenkitCommonPath=<zenkit-common 源码目录>` 以本地工程方式引入。
+应用依赖同套件的共享设计库 `zenkit-common`（JitPack 坐标 `com.github.h1s97x:common:v0.1.0`，仓库 `https://jitpack.io`），首次解析需要联网。如果本机只有该库的源码目录，可在命令后追加 `-PzenkitCommonPath=<zenkit-common 源码目录>` 以本地工程方式引入（离线可用）。
 
 ## 权限与隐私
 

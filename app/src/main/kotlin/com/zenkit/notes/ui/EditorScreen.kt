@@ -67,6 +67,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
@@ -188,9 +189,11 @@ fun EditorScreen(
     var showBlockTypeSheet by remember(state.sessionId) { mutableStateOf(false) }
     var showDeleteDialog by remember(state.sessionId) { mutableStateOf(false) }
     var confirmDeleteBlocks by remember(state.sessionId) { mutableStateOf(false) }
-    var pickImageBlockId by remember(state.sessionId) { mutableStateOf<Long?>(null) }
+    // Saved across configuration changes (rotation, resizing) so the photo picker / SAF export
+    // result that arrives after the Activity is recreated still targets the right block / format.
+    var pickImageBlockId by rememberSaveable(state.sessionId) { mutableStateOf<Long?>(null) }
     var showExportSheet by remember(state.sessionId) { mutableStateOf(false) }
-    var pendingExportFormat by remember(state.sessionId) { mutableStateOf<ExportFormat?>(null) }
+    var pendingExportFormat by rememberSaveable(state.sessionId) { mutableStateOf<ExportFormat?>(null) }
     val exporting by viewModel.exporting.collectAsStateWithLifecycle()
     val context = LocalContext.current
 

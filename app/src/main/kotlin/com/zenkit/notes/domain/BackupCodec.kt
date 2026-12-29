@@ -41,6 +41,12 @@ object BackupCodec {
         val root = MiniJson.parseObject(raw.trim()) ?: return null
         val app = root.str("app")
         if (app.isNotEmpty() && app != "zenkit-notes") return null
+        val notesRaw = root["notes"]
+        val librariesRaw = root["libraries"]
+        // Reject unrelated JSON objects instead of treating them as an empty backup.
+        if (notesRaw == null && librariesRaw == null) return null
+        if (notesRaw != null && notesRaw !is List<*>) return null
+        if (librariesRaw != null && librariesRaw !is List<*>) return null
         val libraries = root.list("libraries").mapNotNull { item ->
             val map = item as? Map<*, *> ?: return@mapNotNull null
             @Suppress("UNCHECKED_CAST")

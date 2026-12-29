@@ -60,6 +60,23 @@ class BackupCodecTest {
     }
 
     @Test
+    fun `objects without note or library lists are rejected`() {
+        assertNull(BackupCodec.decode("{}"))
+        assertNull(BackupCodec.decode("\"text\""))
+        assertNull(BackupCodec.decode("{\"app\":\"zenkit-notes\"}"))
+        assertNull(BackupCodec.decode("{\"notes\": 5}"))
+        assertNull(BackupCodec.decode("{\"libraries\": \"x\"}"))
+        assertNull(BackupCodec.decode("{\"notes\": {}, \"libraries\": []}"))
+
+        // Empty backups produced by the app stay valid and have empty containers.
+        val empty = BackupCodec.decode("{\"app\":\"zenkit-notes\",\"libraries\":[],\"notes\":[]}")
+        assertTrue(empty != null && empty.notes.isEmpty() && empty.libraries.isEmpty())
+        val librariesOnly = BackupCodec.decode("{\"libraries\":[{\"id\":1,\"name\":\"工作\"}]}")
+        assertEquals(1, librariesOnly?.libraries?.size)
+        assertTrue(librariesOnly?.notes?.isEmpty() == true)
+    }
+
+    @Test
     fun `malformed entries are skipped while valid records keep safe defaults`() {
         val payload = BackupCodec.decode(
             """

@@ -47,7 +47,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -134,6 +133,7 @@ import com.zenkit.notes.ui.components.ConfirmDialog
 import com.zenkit.notes.ui.components.DeleteNoteDialog
 import com.zenkit.notes.ui.components.FilterPill
 import com.zenkit.notes.ui.components.LibraryPickerDialog
+import com.zenkit.notes.ui.components.NotesLoading
 import com.zenkit.notes.ui.components.NotesSheet
 import com.zenkit.notes.ui.components.NotesSnackbarHost
 import com.zenkit.notes.ui.components.PopupMenuItem
@@ -327,11 +327,7 @@ fun EditorScreen(
                     .padding(inner),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    color = palette.accent,
-                    strokeWidth = 3.dp,
-                )
+                NotesLoading()
             }
             return@Scaffold
         }
@@ -670,13 +666,15 @@ private fun EditorTopBar(
             icon = AppIconKind.Undo,
             description = stringResource(R.string.editor_undo),
             tint = if (canUndo) palette.text else palette.muted.copy(alpha = 0.35f),
-            onClick = { if (canUndo) onUndo() },
+            enabled = canUndo,
+            onClick = onUndo,
         )
         TopBarIconButton(
             icon = AppIconKind.Redo,
             description = stringResource(R.string.editor_redo),
             tint = if (canRedo) palette.text else palette.muted.copy(alpha = 0.35f),
-            onClick = { if (canRedo) onRedo() },
+            enabled = canRedo,
+            onClick = onRedo,
         )
         Spacer(Modifier.width(4.dp))
         Surface(
@@ -703,13 +701,14 @@ private fun TopBarIconButton(
     icon: AppIconKind,
     description: String,
     tint: Color,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .size(42.dp)
             .clip(CircleShape)
-            .pressable(scaleDown = 0.88f, onClick = onClick)
+            .pressable(enabled = enabled, scaleDown = 0.88f, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -1708,7 +1707,7 @@ private fun TableActionButton(
     Surface(
         modifier = Modifier
             .clip(NotesShapes.Pill)
-            .clickable(enabled = enabled, onClick = onClick),
+            .pressable(enabled = enabled, scaleDown = 0.94f, onClick = onClick),
         shape = NotesShapes.Pill,
         color = palette.surfaceAlt,
         contentColor = if (enabled) palette.body else palette.muted.copy(alpha = 0.4f),

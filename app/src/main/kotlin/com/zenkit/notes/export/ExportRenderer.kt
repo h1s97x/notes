@@ -142,7 +142,8 @@ class ExportRenderer(context: Context, private val imageStore: ImageStore) {
                 canvas.restore()
                 document.finishPage(page)
             }
-            val stream = resolver.openOutputStream(target, "w") ?: error("无法打开输出文件")
+            // "wt" truncates an existing file so overwriting a longer PDF leaves no trailing bytes.
+            val stream = resolver.openOutputStream(target, "wt") ?: error("无法打开输出文件")
             stream.use { document.writeTo(it) }
         } finally {
             document.close()
@@ -178,7 +179,8 @@ class ExportRenderer(context: Context, private val imageStore: ImageStore) {
             canvas.clipRect(0f, 0f, theme.width, maxContent.toFloat())
             first.forEach { item -> drawOp(canvas, item.op, item.y, theme) }
             canvas.restore()
-            val stream = resolver.openOutputStream(target, "w") ?: error("无法打开输出文件")
+            // "wt" truncates an existing file so overwriting a larger PNG leaves no trailing bytes.
+            val stream = resolver.openOutputStream(target, "wt") ?: error("无法打开输出文件")
             stream.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         } finally {
             bitmap.recycle()

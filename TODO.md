@@ -8,7 +8,9 @@
 
 ### 本轮改动待模拟器 / 真机复测（2026-12-30）
 
-本轮代码已通过 JVM 单测（187 个用例）与构建，共享模拟器在验证时段仍被占用，以下界面行为需按上方验收清单复测：
+本轮代码已通过 JVM 单测（188 个用例）与构建，共享模拟器在验证时段仍被占用，以下界面行为需按上方验收清单复测：
+
+- [ ] 本轮新增：在首页管理面板新建、移动 / 编辑器选择弹窗内新建、笔记库重命名三处输入框输入「Work Notes」等含空格名称，空格不再被吞掉；确认后首尾空格仍被清理、超长按码点截断；点击创建 / 确定按钮仍正常禁用纯空白名称。
 
 - [ ] 本轮新增：覆盖导出同名 PDF / 长图 PNG（先导出较长内容，再导出较短内容到同一文件）后文件能正常打开且无旧数据残留；导入带 UTF-8 BOM 的备份 JSON 成功且便签 / 笔记库字段正常。
 
@@ -59,7 +61,7 @@
 
 ### 测试
 
-- JVM 单元测试覆盖 `domain/` 全部纯逻辑（含 `MiniJson`、`TableData`、`BlockCodec`、排序与搜索边界等）、`NoteRepository` 导入逻辑、`NoteEntity` 旧数据映射与 `EditorUiState` / `HomeUiState` 纯状态（187 个用例）；ViewModel 协程流程、Compose 界面与导出渲染（PDF / 长图）没有自动化测试，靠模拟器实测（见 [docs/manual-acceptance.md](docs/manual-acceptance.md)）。
+- JVM 单元测试覆盖 `domain/` 全部纯逻辑（含 `MiniJson`、`TableData`、`BlockCodec`、排序与搜索边界等）、`NoteRepository` 导入逻辑、`NoteEntity` 旧数据映射与 `EditorUiState` / `HomeUiState` 纯状态（188 个用例）；ViewModel 协程流程、Compose 界面与导出渲染（PDF / 长图）没有自动化测试，靠模拟器实测（见 [docs/manual-acceptance.md](docs/manual-acceptance.md)）。
 - 每次改动后需重跑 `:app:testDebugUnitTest :app:assembleDebug` 并至少抽查受影响界面的深浅色截图。
 
 ## 后续计划（建议优先级）

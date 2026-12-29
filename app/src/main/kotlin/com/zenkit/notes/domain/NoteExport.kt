@@ -172,7 +172,7 @@ object NoteExport {
         if (seg.underline) text = "<u>$text</u>"
         if (seg.italic) text = "*$text*"
         if (seg.bold) text = "**$text**"
-        if (seg.highlight != 0) text = "==$text=="
+        if (seg.highlight in 1..6) text = "==$text=="
         text
     }
 

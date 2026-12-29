@@ -176,4 +176,52 @@ class NoteExportTest {
         assertTrue(NoteExport.toHtml("", emptyList()).contains("<title>便签</title>"))
         assertEquals("\n", NoteExport.toTxt("", emptyList()))
     }
+
+    @Test
+    fun `tables without content are skipped in markdown and html`() {
+        val blocks = listOf(
+            Block(id = 1, text = "前"),
+            Block(id = 2, type = BlockType.TABLE, table = null),
+            Block(id = 3, type = BlockType.TABLE, table = TableData(emptyList())),
+            Block(id = 4, text = "后"),
+        )
+
+        assertEquals("前\n\n后\n", NoteExport.toMarkdown("", blocks))
+        val html = NoteExport.toHtml("", blocks)
+        assertFalse(html.contains("<table>"))
+        assertTrue(html.contains("<p>前</p>"))
+        assertTrue(html.contains("<p>后</p>"))
+    }
+
+    @Test
+    fun `inline styles nest consistently and out of range colors are ignored`() {
+        val full = Block(
+            id = 1,
+            text = "abc",
+            ranges = listOf(
+                InlineRange(0, 3, bold = true, italic = true, underline = true, strike = true, highlight = 1, color = 5),
+            ),
+        )
+        assertEquals("==***<u>~~abc~~</u>***==", NoteExport.inlineMarkdown(full))
+        assertEquals(
+            "<mark style=\"background:#FFF3B0\"><span style=\"color:#2F6FEB\"><s><u><em><strong>abc</strong></em></u></s></span></mark>",
+            NoteExport.inlineHtml(full),
+        )
+
+        // Invalid palette indices from imported data do not produce markers in markdown or html.
+        val outOfRange = Block(
+            id = 2,
+            text = "abc",
+            ranges = listOf(InlineRange(0, 3, color = 9, highlight = 7)),
+        )
+        assertEquals("abc", NoteExport.inlineMarkdown(outOfRange))
+        assertEquals("abc", NoteExport.inlineHtml(outOfRange))
+    }
+
+    @Test
+    fun `blank or symbol only titles fall back to the timestamped file name`() {
+        assertEquals("便签-20261228-1530.md", NoteExport.exportFileName("便签", "///***???", "md", now, zone))
+        assertEquals("便签-20261228-1530.md", NoteExport.exportFileName("便签", "----", "md", now, zone))
+        assertEquals("便签-20261228-1530.md", NoteExport.exportFileName("便签", "   ", "md", now, zone))
+    }
 }

@@ -133,6 +133,7 @@ import com.zenkit.notes.domain.NoteText
 import com.zenkit.notes.domain.SlashCommand
 import com.zenkit.notes.domain.TableData
 import com.zenkit.notes.domain.TagParser
+import com.zenkit.notes.domain.TextUtil
 import com.zenkit.notes.export.ExportFormat
 import com.zenkit.notes.ui.components.AppIcon
 import com.zenkit.notes.ui.components.AppIconKind
@@ -1346,7 +1347,14 @@ private fun BlockTextField(
         value = value,
         onValueChange = { raw ->
             val limited = if (raw.text.length > MAX_BLOCK_TEXT) {
-                raw.copy(text = raw.text.take(MAX_BLOCK_TEXT), selection = TextRange(minOf(raw.selection.end, MAX_BLOCK_TEXT)))
+                val text = TextUtil.takeCodePoints(raw.text, MAX_BLOCK_TEXT)
+                raw.copy(
+                    text = text,
+                    selection = TextRange(
+                        raw.selection.start.coerceAtMost(text.length),
+                        raw.selection.end.coerceAtMost(text.length),
+                    ),
+                )
             } else {
                 raw
             }
@@ -2443,7 +2451,7 @@ private fun TagEditDialog(
                 val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
                 BasicTextField(
                     value = text,
-                    onValueChange = { raw -> text = raw.replace("\n", " ").take(120) },
+                    onValueChange = { raw -> text = TextUtil.takeCodePoints(raw.replace("\n", " "), 120) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(NotesShapes.Control)
@@ -2479,7 +2487,7 @@ private fun TagEditDialog(
                             FilterPill(
                                 text = tag,
                                 selected = false,
-                                onClick = { text = TagParser.append(text, tag).take(120) },
+                                onClick = { text = TextUtil.takeCodePoints(TagParser.append(text, tag), 120) },
                             )
                         }
                     }

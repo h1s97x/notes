@@ -73,6 +73,7 @@ import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteSort
 import com.zenkit.notes.domain.NoteText
+import com.zenkit.notes.domain.TextUtil
 import com.zenkit.notes.ui.components.AppIcon
 import com.zenkit.notes.ui.components.AppIconKind
 import com.zenkit.notes.ui.components.ConfirmDialog
@@ -684,7 +685,7 @@ private fun SearchField(
                 val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
                 BasicTextField(
                     value = query,
-                    onValueChange = { onQueryChange(it.replace("\n", " ").take(60)) },
+                    onValueChange = { onQueryChange(TextUtil.takeCodePoints(it.replace("\n", " "), 60)) },
                     modifier = Modifier.weight(1f),
                     textStyle = style,
                     singleLine = true,

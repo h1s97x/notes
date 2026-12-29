@@ -30,6 +30,7 @@ import com.zenkit.notes.domain.SlashCommand
 import com.zenkit.notes.domain.SlashCommands
 import com.zenkit.notes.domain.TagParser
 import com.zenkit.notes.domain.TableData
+import com.zenkit.notes.domain.TextUtil
 import com.zenkit.notes.domain.ThemeMode
 import com.zenkit.notes.export.ExportFormat
 import com.zenkit.notes.export.ExportRenderer
@@ -349,7 +350,7 @@ class NotesViewModel(
     }
 
     fun onQueryChange(value: String) {
-        val next = value.take(100)
+        val next = TextUtil.takeCodePoints(value, 100)
         val current = queryState.value
         if (current.input == next) return
         queryState.value = current.copy(input = next)
@@ -690,11 +691,11 @@ class NotesViewModel(
     }
 
     fun onTagsInputChange(value: String) = mutateEditor(record = false) {
-        it.copy(tagsInput = value.take(200))
+        it.copy(tagsInput = TextUtil.takeCodePoints(value, 200))
     }
 
     fun onAddTag(tag: String) = mutateEditor {
-        it.copy(tagsInput = TagParser.append(it.tagsInput, tag).take(200))
+        it.copy(tagsInput = TextUtil.takeCodePoints(TagParser.append(it.tagsInput, tag), 200))
     }
 
     fun onRemoveTag(tag: String) = mutateEditor {

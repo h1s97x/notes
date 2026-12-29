@@ -822,11 +822,26 @@ class NotesViewModel(
         viewModelScope.launch {
             runCatching { awaitSavesClean() }
             persistMutex.withLock {
-                val id = _editorState.value?.noteId
-                _editorState.value = null
-                resetHistory()
-                if (id != null && runCatching { store.moveToTrash(id, clock()) }.isSuccess) {
+                val latest = _editorState.value ?: return@withLock
+                val id = latest.noteId
+                if (id == null) {
+                    if (latest.hasUnsavedChanges) {
+                        // A new draft that could not be saved has nothing to trash yet: keep the
+                        // editor open instead of discarding the text silently.
+                        _editorState.value = latest.copy(isClosing = false, saveFailed = true)
+                    } else {
+                        _editorState.value = null
+                        resetHistory()
+                    }
+                    return@withLock
+                }
+                if (runCatching { store.moveToTrash(id, clock()) }.isSuccess) {
+                    _editorState.value = null
+                    resetHistory()
                     _events.tryEmit(NotesEvent.NoteTrashed)
+                } else {
+                    // Stay in the editor with an error state so the user can retry the delete.
+                    _editorState.value = latest.copy(isClosing = false, saveFailed = true)
                 }
             }
         }

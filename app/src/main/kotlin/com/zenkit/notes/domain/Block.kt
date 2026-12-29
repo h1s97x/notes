@@ -161,9 +161,7 @@ object Blocks {
         for (block in blocks) {
             val text = plainText(block)
             count += visibleLength(text)
-            if (block.type != BlockType.DIVIDER &&
-                (text.isNotBlank() || (block.type == BlockType.IMAGE && block.images.isNotEmpty()))
-            ) {
+            if (block.type != BlockType.DIVIDER && !block.isBlank) {
                 blockCount++
             }
         }

@@ -125,4 +125,19 @@ class BlockModelTest {
         assertTrue(titled.wordCount == 4)
         assertEquals(2, titled.blockCount)
     }
+
+    @Test
+    fun `stats count checked empty todos as visible blocks`() {
+        val blocks = listOf(
+            Block(id = 1, type = BlockType.TODO),
+            Block(id = 2, type = BlockType.TODO, checked = true),
+            Block(id = 3, type = BlockType.TODO, text = "  "),
+            Block(id = 4, type = BlockType.TODO, checked = true, text = "任务"),
+        )
+
+        val stats = Blocks.stats("", blocks)
+
+        assertEquals(2, stats.blockCount)
+        assertEquals(2, stats.wordCount)
+    }
 }

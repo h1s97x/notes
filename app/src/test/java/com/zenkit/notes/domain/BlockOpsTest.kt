@@ -85,6 +85,25 @@ class BlockOpsTest {
     }
 
     @Test
+    fun `table delete target follows focused cell and falls back to last`() {
+        val table = TableData(listOf(listOf("a", "b", "c"), listOf("d", "e", "f"), listOf("g", "h", "i")))
+        // No focused cell: keep the historical behaviour of removing the last row / column.
+        assertEquals(2, BlockOps.tableRowIndex(table, null))
+        assertEquals(2, BlockOps.tableColumnIndex(table, null))
+        // Focused cell wins, so any row or column can be removed.
+        assertEquals(0, BlockOps.tableRowIndex(table, 0))
+        assertEquals(1, BlockOps.tableColumnIndex(table, 1))
+        // Stale indices from outside the table never crash.
+        assertEquals(2, BlockOps.tableRowIndex(table, 99))
+        assertEquals(0, BlockOps.tableColumnIndex(table, -3))
+        // Deleting a middle row / column removes exactly that one.
+        val withoutMiddleRow = table.deleteRow(1)
+        assertEquals(listOf(listOf("a", "b", "c"), listOf("g", "h", "i")), withoutMiddleRow.rows)
+        val withoutMiddleColumn = table.deleteColumn(1)
+        assertEquals(listOf(listOf("a", "c"), listOf("d", "f"), listOf("g", "i")), withoutMiddleColumn.rows)
+    }
+
+    @Test
     fun `outline lists headings with indentation levels`() {
         val blocks = listOf(
             p(1, "大标题", BlockType.HEADING1),

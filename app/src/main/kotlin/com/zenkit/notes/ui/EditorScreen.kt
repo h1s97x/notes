@@ -401,6 +401,7 @@ fun EditorScreen(
                                 selected = block.id in state.selectedBlockIds,
                                 gestureGuard = gestureGuard,
                                 focusRequest = state.focusRequest,
+                                tableCursor = state.tableCursor,
                                 focusers = focusers,
                                 tops = tops,
                                 heights = heights,
@@ -933,6 +934,7 @@ private fun BlockRow(
     selected: Boolean,
     gestureGuard: Boolean,
     focusRequest: FocusRequest?,
+    tableCursor: TableCursor?,
     focusers: SnapshotStateMap<Long, FocusRequester>,
     tops: SnapshotStateMap<Long, Float>,
     heights: SnapshotStateMap<Long, Float>,
@@ -1083,6 +1085,7 @@ private fun BlockRow(
                 palette = palette,
                 focusRequester = focusRequester,
                 focusRequest = focusRequest,
+                tableCursor = tableCursor,
                 viewModel = viewModel,
                 imageStore = imageStore,
                 onRequestPickImage = onRequestPickImage,
@@ -1108,6 +1111,7 @@ private fun BlockContent(
     palette: NotesPalette,
     focusRequester: FocusRequester,
     focusRequest: FocusRequest?,
+    tableCursor: TableCursor?,
     viewModel: NotesViewModel,
     imageStore: ImageStore,
     onRequestPickImage: (Long) -> Unit,
@@ -1122,7 +1126,12 @@ private fun BlockContent(
             onAdd = { onRequestPickImage(block.id) },
             onRemove = { name -> viewModel.onRemoveImage(block.id, name) },
         )
-        BlockType.TABLE -> TableBlock(block = block, palette = palette, viewModel = viewModel)
+        BlockType.TABLE -> TableBlock(
+            block = block,
+            palette = palette,
+            tableCursor = tableCursor?.takeIf { it.blockId == block.id },
+            viewModel = viewModel,
+        )
         BlockType.QUOTE -> Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1588,8 +1597,11 @@ private fun ImageCell(
 }
 
 @Composable
-private fun TableBlock(block: Block, palette: NotesPalette, viewModel: NotesViewModel) {
+private fun TableBlock(block: Block, palette: NotesPalette, tableCursor: TableCursor?, viewModel: NotesViewModel) {
     val table = block.table ?: TableData()
+    // A cursor left over from an earlier table shape is ignored until the user touches a cell again.
+    val activeRow = tableCursor?.row?.takeIf { it in table.rows.indices }
+    val activeColumn = tableCursor?.column?.takeIf { it in 0 until table.columnCount }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1605,13 +1617,27 @@ private fun TableBlock(block: Block, palette: NotesPalette, viewModel: NotesView
                 Row(modifier = Modifier.fillMaxWidth()) {
                     row.forEachIndexed { c, cell ->
                         val isHeader = r == 0
+                        val isActive = r == activeRow && c == activeColumn
                         val cellDesc = stringResource(R.string.table_row_column, r + 1, c + 1)
                         val hint = stringResource(R.string.table_cell_hint)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .background(if (isHeader) palette.tableHeader else Color.Transparent)
+                                .background(
+                                    when {
+                                        isActive -> palette.accentSoft.copy(alpha = 0.55f)
+                                        isHeader -> palette.tableHeader
+                                        else -> Color.Transparent
+                                    },
+                                )
                                 .border(BorderStroke(0.5.dp, palette.hairline))
+                                .then(
+                                    if (isActive) {
+                                        Modifier.border(BorderStroke(1.5.dp, palette.accent))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .padding(horizontal = 8.dp, vertical = 7.dp),
                         ) {
                             BasicTextField(
@@ -1621,6 +1647,9 @@ private fun TableBlock(block: Block, palette: NotesPalette, viewModel: NotesView
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .onFocusChanged { focus ->
+                                        if (focus.isFocused) viewModel.onTableCellFocused(block.id, r, c)
+                                    }
                                     .semantics { contentDescription = cellDesc },
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                                     color = palette.text,

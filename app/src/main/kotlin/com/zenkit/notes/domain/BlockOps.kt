@@ -164,6 +164,17 @@ object BlockOps {
         else block.copy(table = block.table.addColumn())
     }
 
+    /**
+     * Row targeted by a delete action: the focused row when there is one, otherwise the last row.
+     * Out-of-range values (for example after an undo shrinks the table) fall back safely.
+     */
+    fun tableRowIndex(table: TableData, focusedRow: Int?): Int =
+        (focusedRow ?: (table.rowCount - 1)).coerceIn(0, (table.rowCount - 1).coerceAtLeast(0))
+
+    /** Column targeted by a delete action: the focused column when there is one, otherwise the last. */
+    fun tableColumnIndex(table: TableData, focusedColumn: Int?): Int =
+        (focusedColumn ?: (table.columnCount - 1)).coerceIn(0, (table.columnCount - 1).coerceAtLeast(0))
+
     fun tableDeleteRow(blocks: List<Block>, blockId: Long, row: Int): List<Block> = blocks.map { block ->
         if (block.id != blockId || block.table == null) block
         else block.copy(table = block.table.deleteRow(row))

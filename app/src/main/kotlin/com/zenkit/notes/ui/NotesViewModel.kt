@@ -86,6 +86,13 @@ data class BlockSelection(
     val isRange: Boolean get() = end > start
 }
 
+/** Cell the user last focused inside a table block, so row / column actions target it. */
+data class TableCursor(
+    val blockId: Long,
+    val row: Int,
+    val column: Int,
+)
+
 data class FocusRequest(
     val blockId: Long,
     val cursor: Int,
@@ -119,6 +126,7 @@ data class EditorUiState(
     val focusedBlockId: Long? = null,
     val selection: BlockSelection? = null,
     val selectedBlockIds: Set<Long> = emptySet(),
+    val tableCursor: TableCursor? = null,
     val slash: SlashState? = null,
     val focusRequest: FocusRequest? = null,
     val undoCount: Int = 0,
@@ -693,6 +701,7 @@ class NotesViewModel(
             focusedBlockId = null,
             selection = null,
             selectedBlockIds = emptySet(),
+            tableCursor = null,
             slash = null,
             focusRequest = null,
             undoCount = undoStack.size,
@@ -1172,9 +1181,21 @@ class NotesViewModel(
 
     // ---- Table editing ----
 
+    /** Remembers which cell is active without marking the note dirty or touching undo history. */
+    fun onTableCellFocused(blockId: Long, row: Int, column: Int) {
+        val current = _editorState.value ?: return
+        val cursor = TableCursor(blockId, row, column)
+        if (current.tableCursor == cursor) return
+        _editorState.value = current.copy(tableCursor = cursor)
+    }
+
     fun onTableCellChange(blockId: Long, row: Int, column: Int, value: String) {
-        val blocks = BlockOps.setTableCell(_editorState.value?.blocks ?: return, blockId, row, column, value)
-        mutateEditor(blockId = blockId, coalesce = true) { it.copy(blocks = blocks) }
+        val current = _editorState.value ?: return
+        val blocks = BlockOps.setTableCell(current.blocks, blockId, row, column, value)
+        if (blocks == current.blocks) return
+        mutateEditor(blockId = blockId, coalesce = true) {
+            it.copy(blocks = blocks, tableCursor = TableCursor(blockId, row, column))
+        }
     }
 
     fun onTableAddRow(blockId: Long) {
@@ -1190,15 +1211,31 @@ class NotesViewModel(
     fun onTableDeleteRow(blockId: Long) {
         val current = _editorState.value ?: return
         val table = current.blocks.firstOrNull { it.id == blockId }?.table ?: return
-        val blocks = BlockOps.tableDeleteRow(current.blocks, blockId, table.rowCount - 1)
-        mutateEditor { it.copy(blocks = blocks) }
+        val cursor = current.tableCursor?.takeIf { it.blockId == blockId }
+        val row = BlockOps.tableRowIndex(table, cursor?.row)
+        val blocks = BlockOps.tableDeleteRow(current.blocks, blockId, row)
+        val remaining = blocks.firstOrNull { it.id == blockId }?.table ?: return
+        mutateEditor {
+            it.copy(
+                blocks = blocks,
+                tableCursor = cursor?.copy(row = row.coerceAtMost(remaining.rowCount - 1)),
+            )
+        }
     }
 
     fun onTableDeleteColumn(blockId: Long) {
         val current = _editorState.value ?: return
         val table = current.blocks.firstOrNull { it.id == blockId }?.table ?: return
-        val blocks = BlockOps.tableDeleteColumn(current.blocks, blockId, table.columnCount - 1)
-        mutateEditor { it.copy(blocks = blocks) }
+        val cursor = current.tableCursor?.takeIf { it.blockId == blockId }
+        val column = BlockOps.tableColumnIndex(table, cursor?.column)
+        val blocks = BlockOps.tableDeleteColumn(current.blocks, blockId, column)
+        val remaining = blocks.firstOrNull { it.id == blockId }?.table ?: return
+        mutateEditor {
+            it.copy(
+                blocks = blocks,
+                tableCursor = cursor?.copy(column = column.coerceAtMost(remaining.columnCount - 1)),
+            )
+        }
     }
 
     // ---- Persistence core ----

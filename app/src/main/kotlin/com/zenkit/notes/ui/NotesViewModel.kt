@@ -14,6 +14,7 @@ import com.zenkit.notes.domain.Block
 import com.zenkit.notes.domain.BlockEditResult
 import com.zenkit.notes.domain.BlockOps
 import com.zenkit.notes.domain.BlockType
+import com.zenkit.notes.domain.EditHistory
 import com.zenkit.notes.domain.FontSizeOption
 import com.zenkit.notes.domain.InlineFormat
 import com.zenkit.notes.domain.InlineRange
@@ -28,6 +29,7 @@ import com.zenkit.notes.domain.NotesSettings
 import com.zenkit.notes.domain.SlashCommand
 import com.zenkit.notes.domain.SlashCommands
 import com.zenkit.notes.domain.TagParser
+import com.zenkit.notes.domain.TableData
 import com.zenkit.notes.domain.ThemeMode
 import com.zenkit.notes.export.ExportFormat
 import com.zenkit.notes.export.ExportRenderer
@@ -91,7 +93,13 @@ data class TableCursor(
     val blockId: Long,
     val row: Int,
     val column: Int,
-)
+) {
+    /** Keeps the cursor inside the table after rows or columns were removed. */
+    fun clampedTo(table: TableData): TableCursor = copy(
+        row = row.coerceIn(0, (table.rowCount - 1).coerceAtLeast(0)),
+        column = column.coerceIn(0, (table.columnCount - 1).coerceAtLeast(0)),
+    )
+}
 
 data class FocusRequest(
     val blockId: Long,
@@ -261,10 +269,10 @@ class NotesViewModel(
     private var saveJob: Job? = null
     private val persistMutex = Mutex()
 
-    private val undoStack = ArrayDeque<DraftSnapshot>()
-    private val redoStack = ArrayDeque<DraftSnapshot>()
-    private var lastEditBlockId: Long? = null
-    private var lastEditTime = 0L
+    private val history = EditHistory<DraftSnapshot>(
+        maxDepth = MAX_HISTORY,
+        coalesceWindowMs = COALESCE_WINDOW_MS,
+    )
 
     private data class FilterValues(
         val tag: String?,
@@ -682,16 +690,14 @@ class NotesViewModel(
     fun undo() {
         val current = _editorState.value ?: return
         if (current.isLoading || current.isClosing) return
-        val snapshot = undoStack.removeLastOrNull() ?: return
-        redoStack.addLast(current.toSnapshot())
+        val snapshot = history.undo(current.toSnapshot()) ?: return
         applySnapshot(current, snapshot)
     }
 
     fun redo() {
         val current = _editorState.value ?: return
         if (current.isLoading || current.isClosing) return
-        val snapshot = redoStack.removeLastOrNull() ?: return
-        undoStack.addLast(current.toSnapshot())
+        val snapshot = history.redo(current.toSnapshot()) ?: return
         applySnapshot(current, snapshot)
     }
 
@@ -710,10 +716,10 @@ class NotesViewModel(
             tableCursor = null,
             slash = null,
             focusRequest = null,
-            undoCount = undoStack.size,
-            redoCount = redoStack.size,
+            undoCount = history.undoCount,
+            redoCount = history.redoCount,
         )
-        lastEditBlockId = null
+        history.breakCoalescing()
         _editorState.value = next
         scheduleAutosave()
     }
@@ -1243,7 +1249,7 @@ class NotesViewModel(
         mutateEditor {
             it.copy(
                 blocks = blocks,
-                tableCursor = cursor?.copy(row = row.coerceAtMost(remaining.rowCount - 1)),
+                tableCursor = cursor?.clampedTo(remaining),
             )
         }
     }
@@ -1258,7 +1264,7 @@ class NotesViewModel(
         mutateEditor {
             it.copy(
                 blocks = blocks,
-                tableCursor = cursor?.copy(column = column.coerceAtMost(remaining.columnCount - 1)),
+                tableCursor = cursor?.clampedTo(remaining),
             )
         }
     }
@@ -1283,10 +1289,7 @@ class NotesViewModel(
     // ---- Persistence core ----
 
     private fun resetHistory() {
-        undoStack.clear()
-        redoStack.clear()
-        lastEditBlockId = null
-        lastEditTime = 0L
+        history.clear()
     }
 
     private fun EditorUiState.toSnapshot(): DraftSnapshot = DraftSnapshot(
@@ -1309,25 +1312,20 @@ class NotesViewModel(
         val updated = transform(current)
         if (updated == current) return
         if (record) {
-            val now = clock()
-            val merge = coalesce && coalesceKey != null && coalesceKey == lastEditBlockId && now - lastEditTime < COALESCE_WINDOW_MS
-            if (merge) {
-                lastEditTime = now
-            } else {
-                undoStack.addLast(current.toSnapshot())
-                while (undoStack.size > MAX_HISTORY) undoStack.removeFirst()
-                redoStack.clear()
-                lastEditBlockId = if (coalesce) coalesceKey else null
-                lastEditTime = now
-            }
+            history.record(
+                current = current.toSnapshot(),
+                coalesce = coalesce,
+                coalesceKey = coalesceKey,
+                now = clock(),
+            )
         } else {
-            lastEditBlockId = null
+            history.breakCoalescing()
         }
         _editorState.value = updated.copy(
             revision = current.revision + 1,
             hasUnsavedChanges = true,
-            undoCount = undoStack.size,
-            redoCount = redoStack.size,
+            undoCount = history.undoCount,
+            redoCount = history.redoCount,
         )
         scheduleAutosave()
     }

@@ -6,18 +6,21 @@ import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.TagCodec
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private class FakeNoteDao : NoteDao {
     val rows = mutableListOf<NoteEntity>()
     private var nextId = 1L
 
-    override fun observeActive(): Flow<List<NoteEntity>> = flowOf(rows.filter { it.deletedAt == null })
-    override fun observeTrash(): Flow<List<NoteEntity>> = flowOf(rows.filter { it.deletedAt != null })
+    override fun observeActive(): Flow<List<NoteEntity>> = flow { emit(rows.filter { it.deletedAt == null }) }
+    override fun observeTrash(): Flow<List<NoteEntity>> = flow { emit(rows.filter { it.deletedAt != null }) }
     override suspend fun findAll(): List<NoteEntity> = rows.toList()
     override suspend fun findById(id: Long): NoteEntity? = rows.firstOrNull { it.id == id }
 
@@ -58,7 +61,7 @@ private class FakeLibraryDao : LibraryDao {
     val rows = mutableListOf<LibraryEntity>()
     private var nextId = 1L
 
-    override fun observeAll(): Flow<List<LibraryEntity>> = flowOf(rows.toList())
+    override fun observeAll(): Flow<List<LibraryEntity>> = flow { emit(rows.toList()) }
     override suspend fun getAll(): List<LibraryEntity> = rows.toList()
     override suspend fun findByName(name: String): LibraryEntity? = rows.firstOrNull { it.name == name }
     override suspend fun findById(id: Long): LibraryEntity? = rows.firstOrNull { it.id == id }
@@ -209,5 +212,122 @@ class NoteRepositoryImportTest {
         assertEquals(1, summary.importedNotes)
         assertEquals(0, summary.importedLibraries)
         assertNull(noteDao.rows.single().libraryId)
+    }
+
+    @Test
+    fun `saveLibrary cleans names caps code points and reuses existing libraries`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        var now = 1_000L
+        val repository = NoteRepository(noteDao, libraryDao, clock = { now })
+
+        val created = repository.saveLibrary("  工作\r\n ")
+        assertEquals(Library(id = 1L, name = "工作", createdAt = 1_000L), created)
+        now = 2_000L
+        // Case-insensitive and whitespace-insensitive reuse, without creating a duplicate row.
+        val reused = repository.saveLibrary("工作")
+        assertEquals(created.id, reused.id)
+        assertEquals(1_000L, reused.createdAt)
+        assertEquals(1, libraryDao.rows.size)
+
+        val emoji = repository.saveLibrary("😀".repeat(30))
+        assertEquals(24, emoji.name.codePointCount(0, emoji.name.length))
+        assertEquals(2_000L, emoji.createdAt)
+        assertFailsWith<IllegalArgumentException> { repository.saveLibrary("  \n\t ") }
+
+        now = 3_000L
+        val other = repository.saveLibrary("Work")
+        assertEquals(3L, other.id)
+        assertFailsWith<IllegalArgumentException> { repository.saveLibrary(" ") }
+        assertEquals(listOf("工作", "😀".repeat(24), "Work"), libraryDao.rows.map { it.name })
+    }
+
+    @Test
+    fun `saveLibrary treats case variants as the same library`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        libraryDao.rows.add(LibraryEntity(id = 7L, name = "Work", createdAt = 100L))
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L })
+
+        val reused = repository.saveLibrary(" work ")
+
+        assertEquals(7L, reused.id)
+        assertEquals("Work", reused.name)
+        assertEquals(100L, reused.createdAt)
+        assertEquals(1, libraryDao.rows.size)
+    }
+
+    @Test
+    fun `renameLibrary enforces unique cleaned names and allows case-only renames`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        libraryDao.rows.add(LibraryEntity(id = 1L, name = "Work", createdAt = 10L))
+        libraryDao.rows.add(LibraryEntity(id = 2L, name = "生活", createdAt = 20L))
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L })
+
+        assertEquals(false, repository.renameLibrary(1L, "   "))
+        assertEquals(false, repository.renameLibrary(99L, "新名字"))
+        assertEquals(false, repository.renameLibrary(2L, " WORK "))
+        assertEquals("生活", libraryDao.rows.first { it.id == 2L }.name)
+
+        // A library may change only the case of its own name.
+        assertTrue(repository.renameLibrary(1L, " work "))
+        assertEquals("work", libraryDao.rows.first { it.id == 1L }.name)
+        assertTrue(repository.renameLibrary(2L, " 读书\n"))
+        assertEquals("读书", libraryDao.rows.first { it.id == 2L }.name)
+    }
+
+    @Test
+    fun `deleteLibrary clears membership but keeps notes and their content`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        libraryDao.rows.add(LibraryEntity(id = 1L, name = "工作", createdAt = 10L))
+        libraryDao.rows.add(LibraryEntity(id = 2L, name = "生活", createdAt = 20L))
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L })
+        repository.save(note("库内便签", libraryId = 1L))
+        repository.save(note("其他库便签", libraryId = 2L))
+
+        repository.deleteLibrary(1L)
+
+        assertEquals(listOf("生活"), libraryDao.rows.map { it.name })
+        val notes = repository.allNotes().associateBy { it.title }
+        assertEquals(2, notes.size)
+        assertNull(notes.getValue("库内便签").libraryId)
+        assertEquals(2L, notes.getValue("其他库便签").libraryId)
+        assertEquals("库内便签", notes.getValue("库内便签").blocks.single().text)
+    }
+
+    @Test
+    fun `save and trash lifecycle round trips through the store`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 9_999L })
+
+        val saved = repository.save(Note(title = "第一", blocks = listOf(Block(id = 1L, text = "正文")), createdAt = 10L, updatedAt = 20L))
+        assertEquals(1L, saved.id)
+        assertNull(repository.findById(2L))
+        assertEquals("第一", repository.findById(1L)?.title)
+        val second = repository.save(Note(title = "第二", blocks = listOf(Block(id = 1L, text = "正文二")), createdAt = 10L, updatedAt = 30L))
+        assertEquals(2L, second.id)
+        assertEquals(listOf("第二", "第一"), repository.notes.first().map { it.title })
+
+        repository.moveToTrash(1L, at = 500L)
+        assertEquals(listOf("第二"), repository.notes.first().map { it.title })
+        assertEquals(listOf(1L), repository.trash.first().map { it.id })
+        assertEquals(500L, repository.findById(1L)?.deletedAt)
+
+        repository.restore(1L)
+        assertTrue(repository.trash.first().isEmpty())
+        assertNull(repository.findById(1L)?.deletedAt)
+        assertEquals(2, repository.notes.first().size)
+
+        repository.moveToTrash(2L, at = 600L)
+        repository.emptyTrash()
+        assertNull(repository.findById(2L))
+        assertEquals(listOf(1L), repository.allNotes().map { it.id })
+
+        repository.delete(1L)
+        assertTrue(repository.allNotes().isEmpty())
+        assertEquals(0, repository.trash.first().size)
     }
 }

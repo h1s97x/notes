@@ -54,8 +54,9 @@ class NoteRepository(
     override suspend fun saveLibrary(name: String): Library {
         val clean = LibraryRules.clean(name)
         require(clean.isNotEmpty()) { "library name is blank" }
-        val existing = libraryDao.findByName(clean)
-        if (existing != null) return existing.toDomain()
+        // Match case-insensitively after cleaning, same rule as rename and backup import.
+        val existing = LibraryRules.findByName(clean, libraryDao.getAll().map { it.toDomain() })
+        if (existing != null) return existing
         val now = clock()
         val entity = LibraryEntity(name = clean, createdAt = now)
         val id = libraryDao.upsert(entity)

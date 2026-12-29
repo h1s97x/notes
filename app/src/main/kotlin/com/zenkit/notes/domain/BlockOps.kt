@@ -27,7 +27,10 @@ object BlockOps {
     fun setRanges(blocks: List<Block>, blockId: Long, ranges: List<InlineRange>): List<Block> =
         blocks.map { block ->
             if (block.id != blockId) block
-            else block.copy(ranges = InlineFormat.sanitize(block.text, ranges))
+            else block.copy(
+                ranges = if (block.type == BlockType.CODE) emptyList()
+                else InlineFormat.sanitize(block.text, ranges),
+            )
         }
 
     /**
@@ -120,6 +123,8 @@ object BlockOps {
             else when (type) {
                 BlockType.TABLE -> block.copy(
                     type = type,
+                    text = "",
+                    ranges = emptyList(),
                     images = emptyList(),
                     table = if (block.type == BlockType.TABLE && block.table != null) block.table
                     else TableData(listOf(listOf("", ""), listOf("", ""))),
@@ -142,6 +147,8 @@ object BlockOps {
                 )
                 BlockType.DIVIDER -> block.copy(
                     type = type,
+                    text = "",
+                    ranges = emptyList(),
                     images = emptyList(),
                     table = null,
                     checked = false,

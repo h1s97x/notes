@@ -3,6 +3,7 @@ package com.zenkit.notes.domain
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BlockOpsTest {
@@ -525,5 +526,101 @@ class BlockOpsTest {
         assertEquals(listOf(InlineRange(0, 2, bold = true)), result.blocks[0].ranges)
         assertEquals("尾巴", result.blocks[1].text)
         assertTrue(result.blocks[1].ranges.isEmpty())
+    }
+
+    @Test
+    fun `converting to table or divider clears hidden text and ranges so reverting stays empty`() {
+        val source = Block(
+            id = 1,
+            text = "旧段落",
+            ranges = listOf(InlineRange(0, 2, bold = true)),
+        )
+        val table = BlockOps.convert(listOf(source), 1, BlockType.TABLE).single()
+        assertEquals(BlockType.TABLE, table.type)
+        assertEquals("", table.text)
+        assertTrue(table.ranges.isEmpty())
+        val backFromTable = BlockOps.convert(listOf(table), 1, BlockType.PARAGRAPH).single()
+        assertEquals("", backFromTable.text)
+        assertTrue(backFromTable.ranges.isEmpty())
+
+        val divider = BlockOps.convert(listOf(source), 1, BlockType.DIVIDER).single()
+        assertEquals(BlockType.DIVIDER, divider.type)
+        assertEquals("", divider.text)
+        assertTrue(divider.ranges.isEmpty())
+        assertEquals("", BlockOps.convert(listOf(divider), 1, BlockType.PARAGRAPH).single().text)
+    }
+
+    @Test
+    fun `converting to table keeps an existing table and clears stale images`() {
+        val existing = TableData(listOf(listOf("a", "b")))
+        val blocks = listOf(
+            Block(
+                id = 1,
+                type = BlockType.TABLE,
+                table = existing,
+                images = listOf("stale.jpg"),
+            ),
+        )
+        val converted = BlockOps.convert(blocks, 1, BlockType.TABLE).single()
+        assertEquals(BlockType.TABLE, converted.type)
+        assertEquals(existing, converted.table)
+        assertTrue(converted.images.isEmpty())
+    }
+
+    @Test
+    fun `setRanges keeps code blocks free of inline styles`() {
+        val blocks = listOf(
+            Block(id = 1, type = BlockType.CODE, text = "val x = 1"),
+            Block(id = 2, type = BlockType.PARAGRAPH, text = "正文"),
+        )
+        val ranges = listOf(InlineRange(0, 3, bold = true))
+
+        val updated = BlockOps.setRanges(blocks, 1, ranges)
+        assertTrue(updated[0].ranges.isEmpty())
+        assertEquals(blocks[1], updated[1])
+
+        val paragraph = BlockOps.setRanges(blocks, 2, ranges)
+        assertEquals(listOf(InlineRange(0, 2, bold = true)), paragraph[1].ranges)
+    }
+
+    @Test
+    fun `split on newlines skips ids already taken by following blocks`() {
+        val blocks = listOf(p(1, "头"), p(2, "中"), p(3, "尾"))
+        val result = BlockOps.splitOnNewlines(blocks, 1, "头\n甲\n乙", 5)
+
+        assertEquals(listOf(1L, 4L, 5L, 2L, 3L), result.blocks.map { it.id })
+        assertEquals(listOf("头", "甲", "乙", "中", "尾"), result.blocks.map { it.text })
+        assertEquals(5L, result.focusBlockId)
+        assertEquals(1, result.cursor)
+    }
+
+    @Test
+    fun `merge with previous rejects missing ids and non text current blocks`() {
+        val blocks = listOf(
+            p(1, "前"),
+            Block(id = 2, type = BlockType.IMAGE, images = listOf("a.jpg")),
+            p(3, "后"),
+        )
+        assertNull(BlockOps.mergeWithPrevious(blocks, 99))
+        assertNull(BlockOps.mergeWithPrevious(blocks, 0))
+        assertNull(BlockOps.mergeWithPrevious(blocks, 2))
+    }
+
+    @Test
+    fun `todo toggle ignores empty sets and non text blocks and clears checked on revert`() {
+        val blocks = listOf(
+            Block(id = 1, type = BlockType.TODO, text = "已完成", checked = true),
+            Block(id = 2, type = BlockType.DIVIDER),
+            Block(id = 3, type = BlockType.IMAGE, images = listOf("a.jpg")),
+            p(4, "正文"),
+        )
+        assertEquals(blocks, BlockOps.toggleTodoForSelection(blocks, emptySet()))
+        assertEquals(blocks, BlockOps.toggleTodoForSelection(blocks, setOf(2L, 3L)))
+
+        val reverted = BlockOps.toggleTodoForSelection(blocks, setOf(1L, 4L))
+        assertEquals(BlockType.PARAGRAPH, reverted[0].type)
+        assertFalse(reverted[0].checked)
+        assertEquals(BlockType.TODO, reverted[3].type)
+        assertFalse(reverted[3].checked)
     }
 }

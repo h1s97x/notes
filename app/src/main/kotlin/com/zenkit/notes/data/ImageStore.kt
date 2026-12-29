@@ -18,9 +18,10 @@ class ImageStore(context: Context) {
 
     fun file(name: String): File = File(dir(), File(name).name)
 
-    fun exists(name: String): Boolean = file(name).isFile
+    fun exists(name: String): Boolean = name.isNotBlank() && file(name).isFile
 
     fun import(uri: Uri): String? {
+        var target: File? = null
         return try {
             val mime = appContext.contentResolver.getType(uri)
             val ext = when (mime) {
@@ -30,18 +31,21 @@ class ImageStore(context: Context) {
                 else -> "jpg"
             }
             val name = "img_${UUID.randomUUID().toString().take(8)}_${System.currentTimeMillis()}.$ext"
-            val target = file(name)
+            val out = file(name)
+            target = out
             val input = appContext.contentResolver.openInputStream(uri) ?: return null
             input.use { source ->
-                target.outputStream().use { output -> source.copyTo(output) }
+                out.outputStream().use { output -> source.copyTo(output) }
             }
-            if (target.length() <= 0L) {
-                target.delete()
+            if (out.length() <= 0L) {
+                out.delete()
                 null
             } else {
                 name
             }
         } catch (_: Exception) {
+            // Never leave a truncated file behind when reading the picked image fails midway.
+            runCatching { target?.delete() }
             null
         }
     }
@@ -49,6 +53,7 @@ class ImageStore(context: Context) {
     fun importAll(uris: List<Uri>): List<String> = uris.mapNotNull { import(it) }
 
     fun delete(name: String) {
+        if (name.isBlank()) return
         runCatching { file(name).delete() }
     }
 

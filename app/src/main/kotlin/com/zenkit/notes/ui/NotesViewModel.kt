@@ -461,7 +461,9 @@ class NotesViewModel(
     fun emptyTrash() {
         viewModelScope.launch {
             persistMutex.withLock {
-                val removed = runCatching { store.allNotes().filter { it.isTrashed } }.getOrDefault(emptyList())
+                // If the trashed notes cannot be read, abort instead of purging without
+                // knowing which image files become unreferenced (they would leak forever).
+                val removed = runCatching { store.allNotes().filter { it.isTrashed } }.getOrNull() ?: return@withLock
                 if (runCatching { store.emptyTrash() }.isSuccess) {
                     cleanupImages(removed)
                     _events.tryEmit(NotesEvent.TrashEmptied)

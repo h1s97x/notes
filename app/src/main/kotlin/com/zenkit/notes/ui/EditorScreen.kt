@@ -67,6 +67,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -250,13 +251,17 @@ fun EditorScreen(
         if (state.isSelecting) focusManager.clearFocus()
     }
 
+    // Focus requests are one-shot: remember the last handled nonce so a configuration change
+    // does not replay a stale request and pull focus / cursor back to an old block.
+    var handledTitleFocusNonce by rememberSaveable(state.sessionId) { mutableStateOf(0L) }
     LaunchedEffect(state.focusRequest?.nonce) {
         val req = state.focusRequest ?: return@LaunchedEffect
         if (state.isLoading) return@LaunchedEffect
+        if (req.blockId != TITLE_FOCUS_ID) return@LaunchedEffect
+        if (req.nonce <= handledTitleFocusNonce) return@LaunchedEffect
+        handledTitleFocusNonce = req.nonce
         delay(30)
-        if (req.blockId == TITLE_FOCUS_ID) {
-            runCatching { focusers[TITLE_FOCUS_ID]?.requestFocus() }
-        }
+        runCatching { focusers[TITLE_FOCUS_ID]?.requestFocus() }
     }
 
     val nowMillis by produceState(System.currentTimeMillis()) {
@@ -616,6 +621,12 @@ fun EditorScreen(
 private const val TITLE_FOCUS_ID = -1L
 private const val MAX_BLOCK_TEXT = 20_000
 
+/** Keeps a text field's text, cursor and selection across configuration changes. */
+private val TextFieldValueSaver = listSaver<TextFieldValue, Any>(
+    save = { listOf<Any>(it.text, it.selection.start, it.selection.end) },
+    restore = { TextFieldValue(it[0] as String, TextRange(it[1] as Int, it[2] as Int)) },
+)
+
 // ---- Top bar ----
 
 @Composable
@@ -817,14 +828,20 @@ private fun TitleField(
             if (focusers[TITLE_FOCUS_ID] === titleFocus) focusers.remove(TITLE_FOCUS_ID)
         }
     }
-    var value by remember(state.sessionId) { mutableStateOf(TextFieldValue(state.title)) }
+    var value by rememberSaveable(state.sessionId, stateSaver = TextFieldValueSaver) {
+        mutableStateOf(TextFieldValue(state.title))
+    }
     LaunchedEffect(state.title) {
         if (value.text != state.title) {
             value = value.copy(text = state.title, selection = TextRange(state.title.length))
         }
     }
+    var titleFocusRequested by rememberSaveable(state.sessionId) { mutableStateOf(false) }
     LaunchedEffect(state.sessionId, state.isLoading) {
-        if (!state.isLoading && state.isNew) {
+        // Only pull focus to the title once per session; a configuration change must not steal
+        // focus back from the body block the user is editing.
+        if (!state.isLoading && state.isNew && !titleFocusRequested) {
+            titleFocusRequested = true
             delay(140)
             runCatching { titleFocus.requestFocus() }
         }
@@ -1309,7 +1326,9 @@ private fun BlockTextField(
     viewModel: NotesViewModel,
     modifier: Modifier = Modifier,
 ) {
-    var value by remember(block.id) { mutableStateOf(TextFieldValue(block.text, selection = TextRange(block.text.length))) }
+    var value by rememberSaveable(block.id, stateSaver = TextFieldValueSaver) {
+        mutableStateOf(TextFieldValue(block.text, selection = TextRange(block.text.length)))
+    }
 
     LaunchedEffect(block.text) {
         if (value.text != block.text) {
@@ -1324,14 +1343,16 @@ private fun BlockTextField(
         }
     }
 
+    var handledFocusNonce by rememberSaveable(block.id) { mutableStateOf(0L) }
     LaunchedEffect(focusRequest?.nonce, block.id) {
         val req = focusRequest
-        if (req != null && req.blockId == block.id) {
-            val cursor = req.cursor.coerceIn(0, value.text.length)
-            value = value.copy(selection = TextRange(cursor))
-            delay(60)
-            runCatching { focusRequester.requestFocus() }
-        }
+        if (req == null || req.blockId != block.id) return@LaunchedEffect
+        if (req.nonce <= handledFocusNonce) return@LaunchedEffect
+        handledFocusNonce = req.nonce
+        val cursor = req.cursor.coerceIn(0, value.text.length)
+        value = value.copy(selection = TextRange(cursor))
+        delay(60)
+        runCatching { focusRequester.requestFocus() }
     }
 
     val transformation = remember(block.ranges, palette.isDark) {

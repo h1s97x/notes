@@ -1525,7 +1525,23 @@ class NotesViewModel(
             createdAt = snapshot.createdAt ?: now,
             updatedAt = now,
         )
-        return store.save(note)
+        val previousImages = snapshot.noteId
+            ?.let { id -> runCatching { store.findById(id) }.getOrNull() }
+            ?.let { BlockOps.referencedImages(it.blocks) }
+            .orEmpty()
+        val saved = store.save(note)
+        val removedImages = previousImages - BlockOps.referencedImages(note.blocks)
+        if (removedImages.isNotEmpty()) {
+            // Converting or deleting an image block drops its reference; remove the file once no
+            // note (including recycled ones) points at it anymore.
+            val stillUsed = runCatching { store.allNotes() }.getOrDefault(emptyList())
+                .flatMap { BlockOps.referencedImages(it.blocks) }
+                .toSet()
+            withContext(Dispatchers.IO) {
+                removedImages.filterNot { it in stillUsed }.forEach { imageStore.delete(it) }
+            }
+        }
+        return saved
     }
 
     private fun Note.toEditorState(sessionId: Long): EditorUiState = EditorUiState(

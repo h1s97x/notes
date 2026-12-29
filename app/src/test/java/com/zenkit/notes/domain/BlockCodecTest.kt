@@ -65,4 +65,28 @@ class BlockCodecTest {
         assertTrue(BlockCodec.decode("[{\"t\":\"UNKNOWN\"}]").single().type == BlockType.PARAGRAPH)
         assertNull(MiniJson.parseObject("{broken"))
     }
+
+    @Test
+    fun `duplicate or invalid ids are replaced and blank image names dropped`() {
+        val decoded = BlockCodec.decode(
+            """
+            [
+              {"id": 7, "x": "第一"},
+              {"id": 7, "x": "重复"},
+              {"id": 0, "x": "零"},
+              {"id": -3, "x": "负数"},
+              {"id": 2, "t": "IMAGE", "im": ["a.jpg", "", "  ", 5]},
+              {"x": "缺省"}
+            ]
+            """.trimIndent(),
+        )
+
+        assertEquals(6, decoded.size)
+        assertEquals(listOf(2L, 3L, 4L, 6L, 7L, 8L), decoded.map { it.id }.sorted())
+        assertEquals(6, decoded.map { it.id }.distinct().size)
+        assertEquals(7L, decoded[0].id)
+        assertEquals("第一", decoded[0].text)
+        assertTrue(decoded.all { it.id > 0L })
+        assertEquals(listOf("a.jpg"), decoded[4].images)
+    }
 }

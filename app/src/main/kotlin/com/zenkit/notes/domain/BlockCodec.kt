@@ -6,13 +6,18 @@ object BlockCodec {
     fun decode(raw: String): List<Block> {
         if (raw.isBlank()) return emptyList()
         val list = MiniJson.parseOrNull(raw) as? List<*> ?: return emptyList()
+        // Block operations are keyed by id, so malformed backups with duplicate or non-positive ids
+        // get a fresh unique positive id instead of editing two blocks at once.
+        val usedIds = HashSet<Long>()
         return list.mapIndexedNotNull { index, item ->
             val map = item as? Map<*, *> ?: return@mapIndexedNotNull null
             @Suppress("UNCHECKED_CAST")
             val obj = map as Map<String, Any?>
             val type = runCatching { BlockType.valueOf(obj.str("t", BlockType.PARAGRAPH.name)) }
                 .getOrDefault(BlockType.PARAGRAPH)
-            val id = obj.long("id", (index + 1).toLong())
+            val fallbackId = (index + 1).toLong()
+            var id = obj.long("id", fallbackId).takeIf { it > 0L } ?: fallbackId
+            while (!usedIds.add(id)) id++
             val text = obj.str("x")
             val ranges = obj.list("r").mapNotNull { rawRange ->
                 val rm = rawRange as? Map<*, *> ?: return@mapNotNull null
@@ -39,7 +44,7 @@ object BlockCodec {
                 text = text,
                 ranges = if (type == BlockType.CODE) emptyList() else InlineFormat.sanitize(text, ranges),
                 checked = obj.bool("ck"),
-                images = obj.list("im").mapNotNull { it as? String },
+                images = obj.list("im").mapNotNull { (it as? String)?.takeIf(String::isNotBlank) },
                 table = if (type == BlockType.TABLE) table?.takeIf { it.rowCount > 0 } ?: TableData() else null,
             )
         }

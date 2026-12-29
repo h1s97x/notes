@@ -361,4 +361,164 @@ class BlockOpsTest {
         assertEquals(listOf("头", "甲", "乙"), result.blocks.map { it.text })
         assertEquals(1L, result.focusBlockId)
     }
+
+    @Test
+    fun `toggle checked only affects todo blocks`() {
+        val blocks = listOf(
+            p(1, "任务", BlockType.TODO),
+            p(2, "标题", BlockType.HEADING1),
+            Block(id = 3, type = BlockType.DIVIDER),
+            p(4, "已勾选", BlockType.TODO).copy(checked = true),
+        )
+
+        val toggled = BlockOps.toggleChecked(blocks, 1)
+        assertTrue(toggled[0].checked)
+        // Non todo blocks never pick up a hidden checked flag that would resurface after conversion.
+        assertFalse(BlockOps.toggleChecked(blocks, 2)[1].checked)
+        assertFalse(BlockOps.toggleChecked(blocks, 3)[2].checked)
+        assertFalse(BlockOps.toggleChecked(blocks, 4)[3].checked)
+        assertEquals(blocks, BlockOps.toggleChecked(blocks, 99))
+    }
+
+    @Test
+    fun `batch checked only applies to todo blocks and ignores unknown ids`() {
+        val blocks = listOf(
+            p(1, "任务", BlockType.TODO),
+            p(2, "正文"),
+            Block(id = 3, type = BlockType.IMAGE, images = listOf("a.jpg")),
+        )
+        val updated = BlockOps.setChecked(blocks, setOf(1L, 2L, 3L, 99L), true)
+
+        assertTrue(updated[0].checked)
+        assertFalse(updated[1].checked)
+        assertFalse(updated[2].checked)
+        assertEquals(blocks, BlockOps.setChecked(blocks, emptySet(), true))
+    }
+
+    @Test
+    fun `insert after clamps out of range positions`() {
+        val blocks = listOf(p(1, "a"), p(2, "b"))
+        val inserted = Block(id = 9, text = "新")
+
+        assertEquals(listOf(9L, 1L, 2L), BlockOps.insertAfter(blocks, -5, listOf(inserted)).map { it.id })
+        assertEquals(listOf(1L, 2L, 9L), BlockOps.insertAfter(blocks, 99, listOf(inserted)).map { it.id })
+        val doubled = BlockOps.insertAfter(blocks, 0, listOf(Block(id = 8), Block(id = 9)))
+        assertEquals(listOf(1L, 8L, 9L, 2L), doubled.map { it.id })
+        assertEquals(blocks, BlockOps.insertAfter(blocks, 0, emptyList()))
+    }
+
+    @Test
+    fun `remove blocks keeps untouched ids and ignores unknown ids`() {
+        val blocks = listOf(p(1, "a"), p(2, "b"), p(3, "c"))
+
+        assertEquals(listOf(1L, 3L), BlockOps.removeBlocks(blocks, setOf(2L, 99L)).map { it.id })
+        assertEquals(blocks, BlockOps.removeBlocks(blocks, emptySet()))
+        val removedAll = BlockOps.removeBlocks(blocks, setOf(1L, 2L, 3L))
+        assertEquals(1, removedAll.size)
+        assertEquals(4L, removedAll[0].id)
+        assertTrue(removedAll[0].isBlank)
+    }
+
+    @Test
+    fun `move block handles invalid or unchanged indices`() {
+        val blocks = listOf(p(1, "a"), p(2, "b"), p(3, "c"))
+
+        assertEquals(blocks, BlockOps.moveBlock(blocks, -1, 2))
+        assertEquals(blocks, BlockOps.moveBlock(blocks, 3, 0))
+        assertEquals(blocks, BlockOps.moveBlock(blocks, 1, 1))
+        // Out of range targets clamp to the ends instead of throwing.
+        assertEquals(listOf(2L, 3L, 1L), BlockOps.moveBlock(blocks, 0, 99).map { it.id })
+        assertEquals(listOf(3L, 1L, 2L), BlockOps.moveBlock(blocks, 2, -4).map { it.id })
+    }
+
+    @Test
+    fun `table operations are no-ops for missing or non table blocks`() {
+        val paragraph = listOf(p(1, "正文"))
+        val table = listOf(
+            Block(id = 2, type = BlockType.TABLE, table = TableData(listOf(listOf("a", "b")))),
+        )
+
+        assertEquals(paragraph, BlockOps.setTableCell(paragraph, 1, 0, 0, "x"))
+        assertEquals(paragraph, BlockOps.tableAddRow(paragraph, 1))
+        assertEquals(paragraph, BlockOps.tableAddColumn(paragraph, 1))
+        assertEquals(paragraph, BlockOps.tableDeleteRow(paragraph, 1, 0))
+        assertEquals(paragraph, BlockOps.tableDeleteColumn(paragraph, 1, 0))
+        assertEquals(paragraph, BlockOps.setTableCell(paragraph, 99, 0, 0, "x"))
+
+        // Out of range cells leave the table untouched; valid cells edit in place.
+        assertEquals(table, BlockOps.setTableCell(table, 2, 5, 0, "x"))
+        assertEquals(table, BlockOps.setTableCell(table, 2, 0, 5, "x"))
+        assertEquals("x", BlockOps.setTableCell(table, 2, 0, 1, "x").single().table?.cell(0, 1))
+        assertEquals(table, BlockOps.tableDeleteRow(table, 99, 0))
+        assertEquals(table, BlockOps.tableDeleteColumn(table, 2, 99))
+        assertEquals(table, BlockOps.tableDeleteRow(table, 2, 99))
+        assertEquals(2, BlockOps.tableAddRow(table, 2).single().table?.columnCount)
+        assertEquals(2, BlockOps.tableAddRow(table, 2).single().table?.rowCount)
+        assertEquals(1, BlockOps.tableAddColumn(table, 2).single().table?.rowCount)
+        assertEquals(3, BlockOps.tableAddColumn(table, 2).single().table?.columnCount)
+    }
+
+    @Test
+    fun `merge with previous clamps cursor inside current block`() {
+        val blocks = listOf(p(1, "前文"), p(2, "后文"))
+
+        val atEnd = BlockOps.mergeWithPrevious(blocks, 2, cursorInBlock = 99)!!
+        assertEquals(4, atEnd.cursor)
+        val negative = BlockOps.mergeWithPrevious(blocks, 2, cursorInBlock = -3)!!
+        assertEquals(2, negative.cursor)
+    }
+
+    @Test
+    fun `split on newlines continues list types and resets other types`() {
+        val bullets = BlockOps.splitOnNewlines(listOf(p(1, "甲", BlockType.BULLET)), 1, "甲\n乙", 3)
+        assertEquals(listOf(BlockType.BULLET, BlockType.BULLET), bullets.blocks.map { it.type })
+        assertEquals(1, bullets.cursor)
+
+        val numbered = BlockOps.splitOnNewlines(listOf(p(1, "甲", BlockType.NUMBERED)), 1, "甲\n乙", 4)
+        assertEquals(listOf(BlockType.NUMBERED, BlockType.NUMBERED), numbered.blocks.map { it.type })
+        assertEquals(1, numbered.cursor)
+
+        val code = BlockOps.splitOnNewlines(listOf(p(1, "val a", BlockType.CODE)), 1, "val a\nval b", 8)
+        assertEquals(listOf(BlockType.CODE, BlockType.CODE), code.blocks.map { it.type })
+
+        val quote = BlockOps.splitOnNewlines(listOf(p(1, "引文", BlockType.QUOTE)), 1, "引文\n续", 3)
+        assertEquals(listOf(BlockType.QUOTE, BlockType.PARAGRAPH), quote.blocks.map { it.type })
+
+        // Unknown block id leaves the list untouched.
+        val plain = listOf(p(1, "前文"))
+        assertEquals(plain, BlockOps.splitOnNewlines(plain, 99, "a\nb", 2).blocks)
+        // Text without a newline is not a split.
+        assertEquals(plain, BlockOps.splitOnNewlines(plain, 1, "前文", 2).blocks)
+    }
+
+    @Test
+    fun `copy text formats quote divider and table blocks`() {
+        val blocks = listOf(
+            p(1, "引用", BlockType.QUOTE),
+            Block(id = 2, type = BlockType.TABLE, table = TableData(listOf(listOf("a", "b"), listOf("c", "d")))),
+            Block(id = 3, type = BlockType.DIVIDER),
+            Block(id = 4, type = BlockType.IMAGE, images = listOf("x.jpg")),
+        )
+        val all = blocks.mapTo(HashSet()) { it.id }
+
+        assertEquals("> 引用\na\tb\nc\td\n———\n[图片]", BlockOps.copyText(blocks, all))
+        assertEquals("———", BlockOps.copyText(blocks, setOf(3L)))
+    }
+
+    @Test
+    fun `split on newlines keeps head styling and does not leak ranges into new blocks`() {
+        val blocks = listOf(
+            Block(
+                id = 1,
+                text = "加粗尾巴",
+                ranges = listOf(InlineRange(0, 2, bold = true), InlineRange(2, 4, italic = true)),
+            ),
+        )
+        val result = BlockOps.splitOnNewlines(blocks, 1, "加粗\n尾巴", 3)
+
+        assertEquals("加粗", result.blocks[0].text)
+        assertEquals(listOf(InlineRange(0, 2, bold = true)), result.blocks[0].ranges)
+        assertEquals("尾巴", result.blocks[1].text)
+        assertTrue(result.blocks[1].ranges.isEmpty())
+    }
 }

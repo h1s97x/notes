@@ -178,7 +178,7 @@ object BlockOps {
     }
 
     fun toggleChecked(blocks: List<Block>, blockId: Long): List<Block> =
-        blocks.map { if (it.id == blockId) it.copy(checked = !it.checked) else it }
+        blocks.map { if (it.id == blockId && it.type == BlockType.TODO) it.copy(checked = !it.checked) else it }
 
     fun setChecked(blocks: List<Block>, ids: Set<Long>, checked: Boolean): List<Block> =
         blocks.map { if (it.id in ids && it.type == BlockType.TODO) it.copy(checked = checked) else it }

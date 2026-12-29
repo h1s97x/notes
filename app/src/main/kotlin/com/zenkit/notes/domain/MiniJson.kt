@@ -25,9 +25,10 @@ object MiniJson {
             is String -> writeString(value, out)
             is Boolean -> out.append(if (value) "true" else "false")
             is Int, is Long -> out.append(value.toString())
-            is Float -> out.append(value.toDouble().toString())
+            is Float -> write(value.toDouble(), out)
             is Double -> {
-                if (value.isFinite() && value == value.toLong().toDouble()) out.append(value.toLong().toString())
+                if (!value.isFinite()) out.append("null")
+                else if (value == value.toLong().toDouble()) out.append(value.toLong().toString())
                 else out.append(value.toString())
             }
             is Map<*, *> -> {
@@ -178,7 +179,11 @@ object MiniJson {
             val start = position
             if (peek() == '-') position++
             while (!atEnd() && (source[position].isDigit() || source[position] in ".eE+-")) position++
-            return source.substring(start, position).toDouble()
+            val token = source.substring(start, position)
+            val number = token.toDoubleOrNull()
+                ?: throw IllegalArgumentException("Invalid number '$token' at $start")
+            if (!number.isFinite()) throw IllegalArgumentException("Non-finite number '$token' at $start")
+            return number
         }
 
         private fun expect(literal: String) {

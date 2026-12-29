@@ -50,10 +50,16 @@ data class TableData(
     fun cell(row: Int, column: Int): String = rows.getOrNull(row)?.getOrNull(column).orEmpty()
 
     fun withCell(row: Int, column: Int, value: String): TableData {
-        if (row !in rows.indices || column !in 0 until columnCount) return this
+        if (row !in rows.indices || column < 0 || column >= columnCount) return this
         val updated = rows.mapIndexed { r, cols ->
-            if (r != row) cols
-            else cols.mapIndexed { c, v -> if (c == column) value else v }
+            if (r != row) {
+                cols
+            } else if (column < cols.size) {
+                cols.mapIndexed { c, v -> if (c == column) value else v }
+            } else {
+                // Imported or legacy tables may have shorter rows; pad so every visible cell edits.
+                cols + List(column - cols.size) { "" } + value
+            }
         }
         return copy(rows = updated)
     }

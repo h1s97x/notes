@@ -38,7 +38,8 @@ object BackupCodec {
         )
 
     fun decode(raw: String): BackupPayload? {
-        val root = MiniJson.parseObject(raw.trim()) ?: return null
+        // Tolerate a leading UTF-8 BOM (e.g. a backup re-saved by a desktop editor).
+        val root = MiniJson.parseObject(raw.trim().removePrefix("\uFEFF").trim()) ?: return null
         val app = root.str("app")
         if (app.isNotEmpty() && app != "zenkit-notes") return null
         val notesRaw = root["notes"]

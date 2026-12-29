@@ -110,6 +110,21 @@ class BackupCodecTest {
     }
 
     @Test
+    fun `backup with leading utf-8 bom is accepted`() {
+        val raw = "{\"libraries\":[{\"id\":1,\"name\":\"工作\"}],\"notes\":[{\"title\":\"带 BOM\",\"blocks\":\"[]\"}]}"
+        val payload = BackupCodec.decode("\uFEFF$raw")!!
+        assertEquals(listOf("工作"), payload.libraries.map { it.name })
+        assertEquals("带 BOM", payload.notes.single().title)
+
+        // Whitespace before the BOM and after it is still tolerated.
+        assertTrue(BackupCodec.decode(" \uFEFF {\"notes\":[]}")?.notes?.isEmpty() == true)
+        // A file that only contains a BOM is not a valid backup.
+        assertNull(BackupCodec.decode("\uFEFF"))
+        // BOM inside the document is not stripped and remains invalid JSON.
+        assertNull(BackupCodec.decode("\uFEFFnot json"))
+    }
+
+    @Test
     fun `backups without app marker are accepted and deletedAt survives`() {
         val payload = BackupCodec.decode(
             "{\"notes\":[{\"title\":\"回收站便签\",\"deletedAt\":123,\"libraryId\":4}]}",

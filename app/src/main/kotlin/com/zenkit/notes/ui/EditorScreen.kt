@@ -109,6 +109,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -971,6 +972,8 @@ private fun BlockRow(
                 alpha = if (dragging) 0.88f else 1f
                 shadowElevation = if (dragging) 10.dp.toPx() else 0f
             }
+            // Lift the dragged block above its neighbours while it travels over them.
+            .zIndex(if (dragging) 1f else 0f)
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.Top,
     ) {

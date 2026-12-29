@@ -105,7 +105,8 @@ class ExportRenderer(context: Context, private val imageStore: ImageStore) {
         )
         val ops = buildOps(note, theme)
         val contentHeight = (PDF_HEIGHT - PDF_MARGIN_TOP - PDF_MARGIN_BOTTOM).toFloat()
-        val pages = paginate(ops, contentHeight)
+        // Empty notes still export a valid one page PDF instead of failing with zero pages.
+        val pages = paginate(ops, contentHeight).ifEmpty { listOf(emptyList()) }
         val header = NoteExport.pdfHeaderTitle(note.title)
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#8A8A8E")

@@ -31,4 +31,21 @@ class WeekCalendarTest {
         assertEquals(sunday, week.last().date)
         assertTrue(week.last().isToday)
     }
+
+    @Test
+    fun `monday starts its own week and leap day stays in the monday based week`() {
+        val monday = LocalDate.of(2026, 12, 28)
+        val mondayWeek = WeekCalendar.currentWeek(monday)
+        assertEquals(monday, mondayWeek.first().date)
+        assertEquals(LocalDate.of(2027, 1, 3), mondayWeek.last().date)
+        assertTrue(mondayWeek.first().isToday)
+        assertEquals(1, mondayWeek.count { it.isToday })
+
+        val leapDay = LocalDate.of(2028, 2, 29)
+        val leapWeek = WeekCalendar.currentWeek(leapDay)
+        assertEquals(LocalDate.of(2028, 2, 28), leapWeek.first().date)
+        assertEquals(LocalDate.of(2028, 3, 5), leapWeek.last().date)
+        assertTrue(leapWeek[1].isToday)
+        assertEquals(1, leapWeek.count { it.isToday })
+    }
 }

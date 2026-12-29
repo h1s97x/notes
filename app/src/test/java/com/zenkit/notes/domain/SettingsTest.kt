@@ -26,4 +26,31 @@ class SettingsTest {
         assertEquals(false, defaults.gestureGuard)
         assertEquals(true, defaults.autoSave)
     }
+
+    @Test
+    fun `every enum name round trips and blank strings fall back to defaults`() {
+        ThemeMode.entries.forEach { mode ->
+            assertEquals(mode, NotesSettings.themeFromName(mode.name))
+        }
+        FontSizeOption.entries.forEach { option ->
+            assertEquals(option, FontSizeOption.fromName(option.name))
+        }
+        assertEquals(ThemeMode.SYSTEM, NotesSettings.themeFromName(""))
+        assertEquals(FontSizeOption.STANDARD, FontSizeOption.fromName(""))
+        val scales = FontSizeOption.entries.map { it.scale }
+        assertEquals(scales.sorted(), scales)
+        assertEquals(scales.size, scales.distinct().size)
+    }
+
+    @Test
+    fun `copy only replaces the requested setting`() {
+        val defaults = NotesSettings()
+        val custom = defaults.copy(themeMode = ThemeMode.LIGHT, gestureGuard = true)
+
+        assertEquals(ThemeMode.LIGHT, custom.themeMode)
+        assertEquals(true, custom.gestureGuard)
+        assertEquals(defaults.fontSize, custom.fontSize)
+        assertEquals(defaults.autoSave, custom.autoSave)
+        assertEquals(NotesSettings(), defaults)
+    }
 }

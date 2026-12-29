@@ -51,4 +51,30 @@ class LibraryRulesTest {
         assertEquals(null, LibraryRules.findByName("读书", libraries))
         assertEquals(null, LibraryRules.findByName("   ", libraries))
     }
+
+    @Test
+    fun `clean treats tabs and ideographic spaces as surrounding whitespace`() {
+        assertEquals("工作", LibraryRules.clean("\t 工作 \t"))
+        assertEquals("工作", LibraryRules.clean("\u3000工作\u3000"))
+        assertEquals("a b", LibraryRules.clean("  a\r\nb  "))
+        assertFalse(LibraryRules.isValid("\t"))
+        assertFalse(LibraryRules.isValid("\u3000"))
+        assertEquals("a".repeat(23), LibraryRules.clean("a".repeat(23) + "\u3000 x"))
+    }
+
+    @Test
+    fun `duplicate checks compare cleaned names and only exclude the renamed id`() {
+        val libraries = listOf(
+            Library(id = 1, name = "a".repeat(30)),
+            Library(id = 2, name = "Work"),
+            Library(id = 3, name = "work"),
+        )
+
+        assertTrue(LibraryRules.isDuplicate("a".repeat(32), libraries))
+        assertTrue(LibraryRules.isDuplicate(" WORK ", libraries, excludeId = 99))
+        assertFalse(LibraryRules.isDuplicate("Work", libraries, excludeId = 2))
+        assertTrue(LibraryRules.isDuplicate("Work", libraries, excludeId = 3))
+        assertFalse(LibraryRules.isDuplicate("   ", libraries, excludeId = 1))
+        assertEquals(2L, LibraryRules.findByName("work", libraries)?.id)
+    }
 }

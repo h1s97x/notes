@@ -47,4 +47,47 @@ class NoteDraftPolicyTest {
 
         assertEquals(NoteDraftPolicy.MAX_CONTENT_LENGTH, limited.codePointCount(0, limited.length))
     }
+
+    @Test
+    fun `empty block lists and blank table cells count as blank`() {
+        assertTrue(NoteDraftPolicy.isBlankDraft("   ", emptyList(), emptyList()))
+        val emptyTable = listOf(
+            Block(
+                id = 1,
+                type = BlockType.TABLE,
+                table = TableData(listOf(listOf(" ", "\u3000"), listOf("", ""))),
+            ),
+        )
+        assertTrue(NoteDraftPolicy.isBlankDraft("", emptyTable, emptyList()))
+        val filledTable = listOf(
+            Block(
+                id = 1,
+                type = BlockType.TABLE,
+                table = TableData(listOf(listOf(" ", ""), listOf("", "内容"))),
+            ),
+        )
+        assertFalse(NoteDraftPolicy.isBlankDraft("", filledTable, emptyList()))
+    }
+
+    @Test
+    fun `limits leave boundary text untouched and never split surrogate pairs`() {
+        val titleAtLimit = "标".repeat(NoteDraftPolicy.MAX_TITLE_LENGTH)
+        assertEquals(titleAtLimit, NoteDraftPolicy.limitTitle(titleAtLimit))
+        assertEquals(titleAtLimit, NoteDraftPolicy.limitTitle(titleAtLimit + "超出"))
+
+        val titleEmoji = NoteDraftPolicy.limitTitle("😀".repeat(NoteDraftPolicy.MAX_TITLE_LENGTH + 3))
+        assertEquals(NoteDraftPolicy.MAX_TITLE_LENGTH, titleEmoji.codePointCount(0, titleEmoji.length))
+        assertEquals(titleEmoji.length, titleEmoji.codePointCount(0, titleEmoji.length) * 2)
+
+        val contentAtLimit = "a".repeat(NoteDraftPolicy.MAX_CONTENT_LENGTH)
+        assertEquals(contentAtLimit, NoteDraftPolicy.limitContent(contentAtLimit))
+        assertEquals(contentAtLimit, NoteDraftPolicy.limitContent(contentAtLimit + "b"))
+    }
+
+    @Test
+    fun `titleForSave trims full width whitespace around the title`() {
+        assertEquals("标题", NoteDraftPolicy.titleForSave("\u3000标题\t "))
+        assertEquals("Title", NoteDraftPolicy.titleForSave("  Title  "))
+        assertTrue(NoteDraftPolicy.isBlankDraft("\u3000\t", listOf(Block(id = 1, text = "\u3000")), emptyList()))
+    }
 }

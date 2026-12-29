@@ -35,4 +35,30 @@ class SlashCommandsTest {
         assertEquals(listOf(SlashCommand.TABLE, SlashCommand.CODE, SlashCommand.HEADING1, SlashCommand.HEADING2), recent)
         assertTrue(rest.none { it in recent })
     }
+
+    @Test
+    fun `record drops unknown entries and handles an empty history`() {
+        assertEquals(listOf("IMAGE"), SlashCommands.record(emptyList(), SlashCommand.IMAGE))
+        assertEquals(
+            listOf("HEADING1", "TODO"),
+            SlashCommands.record(
+                listOf("UNKNOWN", "table", "HEADING1", "HEADING1", "TODO", "HEADING1"),
+                SlashCommand.HEADING1,
+            ),
+        )
+    }
+
+    @Test
+    fun `menu fills missing slots from defaults without duplicates`() {
+        val (recent, rest) = SlashCommands.menu(listOf("TABLE", "UNKNOWN", "table"))
+
+        assertEquals(
+            listOf(SlashCommand.TABLE, SlashCommand.HEADING1, SlashCommand.HEADING2, SlashCommand.TODO),
+            recent,
+        )
+        assertEquals(SlashCommand.all.size, recent.size + rest.size)
+        assertEquals(SlashCommand.all.toSet(), (recent + rest).toSet())
+        assertTrue(rest.none { it in recent })
+        assertTrue(SlashCommand.IMAGE in rest)
+    }
 }

@@ -1,6 +1,7 @@
 package com.zenkit.notes.domain
 
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -59,5 +60,35 @@ class NoteTimeTest {
         assertEquals("22:00", lastDayOfPreviousYear.time)
         assertEquals(NoteTimeKind.EARLIER, earlier.kind)
         assertEquals(listOf(2025, 12, 30, "00:00"), listOf(earlier.year, earlier.month, earlier.day, earlier.time))
+    }
+
+    @Test
+    fun `clock pads midnight and single digit minutes`() {
+        assertEquals("00:00", NoteTime.clock(millis(2026, 1, 2, 0, 0), zone))
+        assertEquals("00:05", NoteTime.clock(millis(2026, 1, 2, 0, 5), zone))
+
+        val label = NoteTime.label(
+            timestampMillis = millis(2026, 12, 28, 0, 0),
+            nowMillis = millis(2026, 12, 28, 0, 1),
+            zone = zone,
+        )
+        assertEquals(NoteTimeKind.TODAY, label.kind)
+        assertEquals("00:00", label.time)
+    }
+
+    @Test
+    fun `label resolves the calendar day in the provided zone`() {
+        val timestamp = ZonedDateTime.of(2026, 12, 28, 23, 30, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+        val now = ZonedDateTime.of(2026, 12, 29, 0, 10, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        val inShanghai = NoteTime.label(timestamp, now, zone)
+        assertEquals(NoteTimeKind.TODAY, inShanghai.kind)
+        assertEquals("07:30", inShanghai.time)
+        assertEquals(listOf(2026, 12, 29), listOf(inShanghai.year, inShanghai.month, inShanghai.day))
+
+        val inUtc = NoteTime.label(timestamp, now, ZoneOffset.UTC)
+        assertEquals(NoteTimeKind.YESTERDAY, inUtc.kind)
+        assertEquals("23:30", inUtc.time)
+        assertEquals(listOf(2026, 12, 28), listOf(inUtc.year, inUtc.month, inUtc.day))
     }
 }

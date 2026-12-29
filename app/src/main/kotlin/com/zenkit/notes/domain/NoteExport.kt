@@ -40,6 +40,8 @@ object NoteExport {
         var number = 1
         for (block in blocks) {
             if (block.type != BlockType.NUMBERED) number = 1
+            // An image block without files is invisible in the editor; never emit a "[图片]" stub.
+            if (block.type == BlockType.IMAGE && block.images.isEmpty()) continue
             val line = when (block.type) {
                 BlockType.HEADING1, BlockType.HEADING2, BlockType.HEADING3, BlockType.SUBTITLE,
                 BlockType.PARAGRAPH, BlockType.HIGHLIGHT, BlockType.CODE -> block.text
@@ -142,7 +144,7 @@ object NoteExport {
                 BlockType.DIVIDER -> append("<hr>\n")
                 BlockType.HIGHLIGHT -> append("<div class=\"highlight\">").append(inlineHtml(block)).append("</div>\n")
                 BlockType.CODE -> append("<pre><code>").append(htmlEscape(block.text)).append("</code></pre>\n")
-                BlockType.IMAGE -> append("<p class=\"image\">[图片]</p>\n")
+                BlockType.IMAGE -> if (block.images.isNotEmpty()) append("<p class=\"image\">[图片]</p>\n")
                 BlockType.TABLE -> {
                     val table = block.table
                     if (table != null && table.rowCount > 0) {

@@ -125,6 +125,26 @@ class NoteExportTest {
     }
 
     @Test
+    fun `txt and html export skip empty image blocks like markdown`() {
+        val blocks = listOf(
+            Block(id = 1, type = BlockType.IMAGE, images = listOf("a.jpg")),
+            Block(id = 2, type = BlockType.IMAGE),
+            Block(id = 3, type = BlockType.PARAGRAPH, text = "完"),
+        )
+
+        assertEquals("[图片]\n\n完\n", NoteExport.toTxt("", blocks))
+
+        val html = NoteExport.toHtml("", blocks)
+        assertEquals(1, html.split("<p class=\"image\">").size - 1)
+        assertTrue(html.contains("<p>完</p>"))
+
+        // Notes whose only blocks are empty images export no placeholder at all.
+        val emptyImages = listOf(Block(id = 1, type = BlockType.IMAGE))
+        assertEquals("\n", NoteExport.toTxt("", emptyImages))
+        assertFalse(NoteExport.toHtml("", emptyImages).contains("class=\"image\""))
+    }
+
+    @Test
     fun `header collapses ideographic spaces and long emoji file names stay intact`() {
         assertEquals("周末 计划", NoteExport.pdfHeaderTitle("周末　计划"))
         assertEquals("", NoteExport.pdfHeaderTitle("　 "))

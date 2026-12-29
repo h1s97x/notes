@@ -56,11 +56,12 @@ class BlockModelTest {
         assertEquals("标题\n\n项目 金额\n午餐 25\n\n结尾", Blocks.plainText(blocks))
         assertEquals("标题\n\n项目 金额 午餐 25\n\n结尾", Blocks.searchableText(blocks))
         assertEquals("", Blocks.plainText(Block(id = 1, type = BlockType.IMAGE, images = listOf("a.jpg"))))
-        assertEquals("a.jpg", Blocks.firstImage(listOf(
+        val images = listOf(
             Block(id = 1, type = BlockType.IMAGE, images = emptyList()),
             Block(id = 2, type = BlockType.IMAGE, images = listOf("a.jpg")),
             Block(id = 3, type = BlockType.IMAGE, images = listOf("b.jpg")),
-        )))
+        )
+        assertEquals("a.jpg", Blocks.firstImage(images))
         assertNull(Blocks.firstImage(listOf(Block(id = 1, text = "没有图片"))))
     }
 

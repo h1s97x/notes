@@ -696,7 +696,6 @@ class ExportRenderer(context: Context, private val imageStore: ImageStore) {
         }
     }
 
-
     private companion object {
         const val PDF_WIDTH = 595
         const val PDF_HEIGHT = 842

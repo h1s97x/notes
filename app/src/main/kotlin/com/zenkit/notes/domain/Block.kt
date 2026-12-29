@@ -121,9 +121,10 @@ object Blocks {
 
     fun plainText(block: Block): String = when (block.type) {
         BlockType.DIVIDER, BlockType.IMAGE -> ""
-        BlockType.TABLE -> block.table?.rows
-            ?.joinToString("\n") { row -> row.joinToString(" ") }
-            .orEmpty()
+        BlockType.TABLE ->
+            block.table?.rows
+                ?.joinToString("\n") { row -> row.joinToString(" ") }
+                .orEmpty()
         else -> block.text
     }
 

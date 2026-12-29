@@ -52,11 +52,12 @@ class NoteExportTest {
 
     @Test
     fun `html export escapes markup and keeps inline styles`() {
-        val html = NoteExport.toHtml("<测试>", listOf(
+        val blocks = listOf(
             Block(id = 1, type = BlockType.PARAGRAPH, text = "a < b & c", ranges = listOf(InlineRange(0, 1, bold = true, strike = true, highlight = 2))),
             Block(id = 2, type = BlockType.TODO, text = "任务", checked = true),
             Block(id = 3, type = BlockType.CODE, text = "<script>"),
-        ))
+        )
+        val html = NoteExport.toHtml("<测试>", blocks)
 
         assertTrue(html.contains("<title>&lt;测试&gt;</title>"))
         assertTrue(html.contains("&lt; b &amp; c"))

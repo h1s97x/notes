@@ -11,6 +11,7 @@ object BlockCodec {
         val usedIds = HashSet<Long>()
         return list.mapIndexedNotNull { index, item ->
             val map = item as? Map<*, *> ?: return@mapIndexedNotNull null
+
             @Suppress("UNCHECKED_CAST")
             val obj = map as Map<String, Any?>
             val type = runCatching { BlockType.valueOf(obj.str("t", BlockType.PARAGRAPH.name)) }
@@ -29,6 +30,7 @@ object BlockCodec {
             val text = if (type.isText) obj.str("x") else ""
             val ranges = obj.list("r").mapNotNull { rawRange ->
                 val rm = rawRange as? Map<*, *> ?: return@mapNotNull null
+
                 @Suppress("UNCHECKED_CAST")
                 val r = rm as Map<String, Any?>
                 val range = InlineRange(

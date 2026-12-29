@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import com.zenkit.notes.R
 import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.LibraryRules
-import com.zenkit.notes.ui.theme.LocalNotesPalette
 import com.zenkit.notes.ui.theme.NotesPalette
 import com.zenkit.notes.ui.theme.NotesShapes
 

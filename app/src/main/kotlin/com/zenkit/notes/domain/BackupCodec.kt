@@ -50,6 +50,7 @@ object BackupCodec {
         if (librariesRaw != null && librariesRaw !is List<*>) return null
         val libraries = root.list("libraries").mapNotNull { item ->
             val map = item as? Map<*, *> ?: return@mapNotNull null
+
             @Suppress("UNCHECKED_CAST")
             val obj = map as Map<String, Any?>
             val name = obj.str("name").trim()
@@ -58,6 +59,7 @@ object BackupCodec {
         }
         val notes = root.list("notes").mapNotNull { item ->
             val map = item as? Map<*, *> ?: return@mapNotNull null
+
             @Suppress("UNCHECKED_CAST")
             val obj = map as Map<String, Any?>
             val blocksRaw = obj.str("blocks")

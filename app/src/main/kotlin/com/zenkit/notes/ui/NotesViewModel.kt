@@ -29,8 +29,8 @@ import com.zenkit.notes.domain.NoteSorter
 import com.zenkit.notes.domain.NotesSettings
 import com.zenkit.notes.domain.SlashCommand
 import com.zenkit.notes.domain.SlashCommands
-import com.zenkit.notes.domain.TagParser
 import com.zenkit.notes.domain.TableData
+import com.zenkit.notes.domain.TagParser
 import com.zenkit.notes.domain.TextUtil
 import com.zenkit.notes.domain.ThemeMode
 import com.zenkit.notes.domain.asLoaded

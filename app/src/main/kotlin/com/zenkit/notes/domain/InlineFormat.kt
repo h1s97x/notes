@@ -135,7 +135,9 @@ object InlineFormat {
         val maxSuffix = minOf(oldText.length, newText.length) - prefix
         while (suffix < maxSuffix &&
             oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]
-        ) suffix++
+        ) {
+            suffix++
+        }
         val oldEnd = oldText.length - suffix
         val insertLen = newText.length - prefix - suffix
         val delta = newText.length - oldText.length

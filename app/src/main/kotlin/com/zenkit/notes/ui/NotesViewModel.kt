@@ -44,6 +44,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -195,7 +197,16 @@ class NotesViewModel(
         val libraryId: Long?,
     )
 
-    private val query = MutableStateFlow("")
+    private data class QueryState(
+        val input: String = "",
+        val applied: String = "",
+    )
+
+    private val queryState = MutableStateFlow(QueryState())
+    private var queryDebounceJob: Job? = null
+    private val appliedQuery = queryState.map { it.applied }.distinctUntilChanged()
+    private val inputQuery = queryState.map { it.input }.distinctUntilChanged()
+
     private val selectedTag = MutableStateFlow<String?>(null)
     private val selectedLibraryId = MutableStateFlow<Long?>(null)
     private val onlyPinned = MutableStateFlow(false)
@@ -206,34 +217,62 @@ class NotesViewModel(
         FilterValues(tag, library, pinned, layoutMode, sort)
     }
 
-    val homeState: StateFlow<HomeUiState> = combine(
+    private data class FilteredNotes(
+        val visibleNotes: List<Note>,
+        val tags: List<String>,
+        val effectiveTag: String?,
+        val effectiveLibraryId: Long?,
+        val onlyPinned: Boolean,
+        val layout: HomeLayout,
+        val sort: NoteSort,
+    )
+
+    private val filteredFlow = combine(
         store.notes,
-        store.trash,
         store.libraries,
-        combine(query, filterFlow) { q, f -> q to f },
-    ) { notes, trash, libraries, (currentQuery, f) ->
+        appliedQuery,
+        filterFlow,
+    ) { notes, libraries, applied, f ->
         val tags = notes
             .flatMap { it.tags }
             .distinctBy { it.lowercase(Locale.ROOT) }
             .sortedBy { it.lowercase(Locale.ROOT) }
         val effectiveTag = f.tag?.takeIf { selected -> tags.any { it.equals(selected, ignoreCase = true) } }
-        val effectiveLibrary = f.libraryId?.takeIf { id -> libraries.any { it.id == id } }
-        HomeUiState(
-            notes = notes,
+        val effectiveLibraryId = f.libraryId?.takeIf { id -> libraries.any { it.id == id } }
+        FilteredNotes(
             visibleNotes = NoteSorter.sorted(
-                NoteSearch.filter(notes, currentQuery, effectiveTag, effectiveLibrary, f.onlyPinned),
+                NoteSearch.filter(notes, applied, effectiveTag, effectiveLibraryId, f.onlyPinned),
                 f.sort,
             ),
-            allTags = tags,
-            libraries = libraries,
-            libraryCounts = notes.mapNotNull { it.libraryId }.groupingBy { it }.eachCount(),
-            trashCount = trash.size,
-            query = currentQuery,
-            selectedTag = effectiveTag,
-            selectedLibraryId = effectiveLibrary,
+            tags = tags,
+            effectiveTag = effectiveTag,
+            effectiveLibraryId = effectiveLibraryId,
             onlyPinned = f.onlyPinned,
             layout = f.layout,
             sort = f.sort,
+        )
+    }
+
+    val homeState: StateFlow<HomeUiState> = combine(
+        store.notes,
+        store.trash,
+        store.libraries,
+        filteredFlow,
+        inputQuery,
+    ) { notes, trash, libraries, filtered, queryText ->
+        HomeUiState(
+            notes = notes,
+            visibleNotes = filtered.visibleNotes,
+            allTags = filtered.tags,
+            libraries = libraries,
+            libraryCounts = notes.mapNotNull { it.libraryId }.groupingBy { it }.eachCount(),
+            trashCount = trash.size,
+            query = queryText,
+            selectedTag = filtered.effectiveTag,
+            selectedLibraryId = filtered.effectiveLibraryId,
+            onlyPinned = filtered.onlyPinned,
+            layout = filtered.layout,
+            sort = filtered.sort,
             isLoading = false,
         )
     }.stateIn(
@@ -297,7 +336,20 @@ class NotesViewModel(
     }
 
     fun onQueryChange(value: String) {
-        query.value = value.take(100)
+        val next = value.take(100)
+        val current = queryState.value
+        if (current.input == next) return
+        queryState.value = current.copy(input = next)
+        queryDebounceJob?.cancel()
+        if (next.isBlank()) {
+            // Clearing the search box applies immediately so the full list comes back at once.
+            queryState.value = queryState.value.copy(applied = next)
+            return
+        }
+        queryDebounceJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
+            queryState.value = queryState.value.copy(applied = next)
+        }
     }
 
     fun onTagSelected(tag: String?) {
@@ -330,7 +382,8 @@ class NotesViewModel(
     }
 
     fun onClearFilters() {
-        query.value = ""
+        queryDebounceJob?.cancel()
+        queryState.value = QueryState()
         selectedTag.value = null
         selectedLibraryId.value = null
         onlyPinned.value = false
@@ -1424,6 +1477,7 @@ class NotesViewModel(
     companion object {
         private const val MAX_HISTORY = 60
         private const val COALESCE_WINDOW_MS = 1800L
+        private const val SEARCH_DEBOUNCE_MS = 250L
         private const val COALESCE_TITLE = -1L
 
         fun factory(

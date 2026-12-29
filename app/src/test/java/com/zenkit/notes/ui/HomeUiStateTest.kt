@@ -65,4 +65,14 @@ class HomeUiStateTest {
         assertFalse(BlockSelection(1, 2, 2).isRange)
         assertFalse(BlockSelection(1, 3, 1).isRange)
     }
+
+    @Test
+    fun `load failure is tracked separately from loading and filters`() {
+        val failed = HomeUiState(isLoading = false, loadFailed = true)
+
+        assertTrue(failed.loadFailed)
+        assertFalse(failed.isLoading)
+        assertFalse(failed.isFiltering)
+        assertFalse(HomeUiState().loadFailed)
+    }
 }

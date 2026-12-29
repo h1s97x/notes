@@ -125,6 +125,7 @@ fun HomeScreen(
     onDeleteLibrary: (Long) -> Unit,
     onMoveNoteToLibrary: (Note, Long?) -> Unit,
     onMoveNoteToNewLibrary: (Note, String) -> Unit,
+    onRetryLoad: () -> Unit,
 ) {
     val palette = LocalNotesPalette.current
     val zone = remember { ZoneId.systemDefault() }
@@ -229,6 +230,20 @@ fun HomeScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 NotesLoading()
+            }
+
+            state.loadFailed -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner),
+                contentAlignment = Alignment.Center,
+            ) {
+                EmptyState(
+                    title = stringResource(R.string.home_load_failed_title),
+                    description = stringResource(R.string.home_load_failed_desc),
+                    actionLabel = stringResource(R.string.load_failed_retry),
+                    onAction = onRetryLoad,
+                )
             }
 
             state.visibleNotes.isEmpty() -> Box(

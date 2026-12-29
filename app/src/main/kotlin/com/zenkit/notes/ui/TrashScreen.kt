@@ -59,11 +59,13 @@ import java.time.ZoneId
 @Composable
 fun TrashScreen(
     notes: List<Note>,
+    loadFailed: Boolean,
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onRestore: (Note) -> Unit,
     onPurge: (Note) -> Unit,
     onEmptyTrash: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     val palette = LocalNotesPalette.current
     val zone = remember { ZoneId.systemDefault() }
@@ -101,7 +103,23 @@ fun TrashScreen(
         },
         snackbarHost = { NotesSnackbarHost(hostState = snackbarHostState) },
     ) { inner ->
-        if (notes.isEmpty()) {
+        if (loadFailed) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                EmptyState(
+                    title = stringResource(R.string.trash_load_failed_title),
+                    description = stringResource(R.string.trash_load_failed_desc),
+                    icon = AppIconKind.Trash,
+                    actionLabel = stringResource(R.string.load_failed_retry),
+                    onAction = onRetry,
+                )
+            }
+        } else if (notes.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -159,7 +177,7 @@ fun TrashScreen(
         )
     }
 
-    if (confirmEmpty) {
+    if (confirmEmpty && !loadFailed) {
         ConfirmDialog(
             title = stringResource(R.string.trash_empty_dialog_title),
             message = stringResource(R.string.trash_empty_dialog_message, notes.size),

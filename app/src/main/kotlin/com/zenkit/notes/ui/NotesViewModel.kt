@@ -20,6 +20,7 @@ import com.zenkit.notes.domain.InlineFormat
 import com.zenkit.notes.domain.InlineRange
 import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.LibraryRules
+import com.zenkit.notes.domain.Loaded
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteDraftPolicy
 import com.zenkit.notes.domain.NoteSearch
@@ -32,11 +33,14 @@ import com.zenkit.notes.domain.TagParser
 import com.zenkit.notes.domain.TableData
 import com.zenkit.notes.domain.TextUtil
 import com.zenkit.notes.domain.ThemeMode
+import com.zenkit.notes.domain.asLoaded
 import com.zenkit.notes.export.ExportFormat
 import com.zenkit.notes.export.ExportRenderer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -46,6 +50,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -74,6 +79,7 @@ data class HomeUiState(
     val layout: HomeLayout = HomeLayout.LIST,
     val sort: NoteSort = NoteSort.UPDATED,
     val isLoading: Boolean = true,
+    val loadFailed: Boolean = false,
 ) {
     val isFiltering: Boolean
         get() = query.isNotBlank() || selectedTag != null || selectedLibraryId != null || onlyPinned
@@ -227,14 +233,28 @@ class NotesViewModel(
         val onlyPinned: Boolean,
         val layout: HomeLayout,
         val sort: NoteSort,
+        val loadFailed: Boolean,
     )
 
+    /** Bumped by [retryHomeLoad] so the guarded storage flows subscribe to the database again. */
+    private val homeReload = MutableStateFlow(0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> reloadable(source: () -> Flow<T>, fallback: T): Flow<Loaded<T>> =
+        homeReload.flatMapLatest { source().asLoaded(fallback) }
+
+    private val notesFlow = reloadable({ store.notes }, emptyList())
+    private val trashFlow = reloadable({ store.trash }, emptyList())
+    private val librariesFlow = reloadable({ store.libraries }, emptyList())
+
     private val filteredFlow = combine(
-        store.notes,
-        store.libraries,
+        notesFlow,
+        librariesFlow,
         appliedQuery,
         filterFlow,
-    ) { notes, libraries, applied, f ->
+    ) { notesLoaded, librariesLoaded, applied, f ->
+        val notes = notesLoaded.value
+        val libraries = librariesLoaded.value
         val tags = notes
             .flatMap { it.tags }
             .distinctBy { it.lowercase(Locale.ROOT) }
@@ -252,23 +272,25 @@ class NotesViewModel(
             onlyPinned = f.onlyPinned,
             layout = f.layout,
             sort = f.sort,
+            loadFailed = notesLoaded.failed || librariesLoaded.failed,
         )
     }
 
     val homeState: StateFlow<HomeUiState> = combine(
-        store.notes,
-        store.trash,
-        store.libraries,
+        notesFlow,
+        trashFlow,
+        librariesFlow,
         filteredFlow,
         inputQuery,
-    ) { notes, trash, libraries, filtered, queryText ->
+    ) { notesLoaded, trashLoaded, librariesLoaded, filtered, queryText ->
+        val notes = notesLoaded.value
         HomeUiState(
             notes = notes,
             visibleNotes = filtered.visibleNotes,
             allTags = filtered.tags,
-            libraries = libraries,
+            libraries = librariesLoaded.value,
             libraryCounts = notes.mapNotNull { it.libraryId }.groupingBy { it }.eachCount(),
-            trashCount = trash.size,
+            trashCount = trashLoaded.value.size,
             query = queryText,
             selectedTag = filtered.effectiveTag,
             selectedLibraryId = filtered.effectiveLibraryId,
@@ -276,6 +298,7 @@ class NotesViewModel(
             layout = filtered.layout,
             sort = filtered.sort,
             isLoading = false,
+            loadFailed = filtered.loadFailed || trashLoaded.failed,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -283,11 +306,23 @@ class NotesViewModel(
         initialValue = HomeUiState(),
     )
 
-    val trashState: StateFlow<List<Note>> = store.trash.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
-    )
+    val trashState: StateFlow<List<Note>> = trashFlow
+        .map { it.value }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    /** True when the trash list could not be read; the trash screen then offers a retry. */
+    val trashLoadFailed: StateFlow<Boolean> = trashFlow
+        .map { it.failed }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = false,
+        )
 
     val settings: StateFlow<NotesSettings> = settingsStore.settings
     val recentSlash: StateFlow<List<String>> = settingsStore.recentSlash
@@ -406,6 +441,11 @@ class NotesViewModel(
 
     fun onLayoutToggle() {
         layout.value = if (layout.value == HomeLayout.LIST) HomeLayout.GRID else HomeLayout.LIST
+    }
+
+    /** Re-subscribes the home and trash storage flows after a read failure. */
+    fun retryHomeLoad() {
+        homeReload.value += 1
     }
 
     // ---- Settings ----

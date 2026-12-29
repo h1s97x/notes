@@ -35,6 +35,7 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
     val screen by viewModel.screen.collectAsStateWithLifecycle()
     val homeState by viewModel.homeState.collectAsStateWithLifecycle()
     val trashState by viewModel.trashState.collectAsStateWithLifecycle()
+    val trashLoadFailed by viewModel.trashLoadFailed.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -169,11 +170,13 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
             when (key as? AppScreen) {
                 AppScreen.TRASH -> TrashScreen(
                     notes = trashState,
+                    loadFailed = trashLoadFailed,
                     snackbarHostState = snackbarHostState,
                     onBack = viewModel::openHome,
                     onRestore = viewModel::restoreNote,
                     onPurge = viewModel::purgeNote,
                     onEmptyTrash = viewModel::emptyTrash,
+                    onRetry = viewModel::retryHomeLoad,
                 )
                 AppScreen.SETTINGS -> SettingsScreen(
                     settings = settings,
@@ -208,6 +211,7 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     onDeleteLibrary = viewModel::deleteLibrary,
                     onMoveNoteToLibrary = viewModel::moveNoteToLibrary,
                     onMoveNoteToNewLibrary = viewModel::moveNoteToNewLibrary,
+                    onRetryLoad = viewModel::retryHomeLoad,
                 )
             }
         }

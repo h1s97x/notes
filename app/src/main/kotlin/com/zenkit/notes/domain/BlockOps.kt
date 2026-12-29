@@ -261,11 +261,13 @@ object BlockOps {
 
     fun copyText(blocks: List<Block>, ids: Set<Long>): String {
         val ordered = blocks.filter { it.id in ids }
+        var number = 1
         return ordered.joinToString("\n") { block ->
+            if (block.type != BlockType.NUMBERED) number = 1
             when (block.type) {
                 BlockType.TODO -> (if (block.checked) "[x] " else "[ ] ") + block.text
                 BlockType.BULLET -> "• " + block.text
-                BlockType.NUMBERED -> "1. " + block.text
+                BlockType.NUMBERED -> "${number++}. " + block.text
                 BlockType.QUOTE -> "> " + block.text
                 BlockType.DIVIDER -> "———"
                 BlockType.IMAGE -> "[图片]"

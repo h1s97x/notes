@@ -238,6 +238,23 @@ class BlockOpsTest {
     }
 
     @Test
+    fun `copy text numbers consecutive ordered items and resets on other blocks`() {
+        val blocks = listOf(
+            p(1, "第一步", BlockType.NUMBERED),
+            p(2, "第二步", BlockType.NUMBERED),
+            p(3, "过渡"),
+            p(4, "重新开始", BlockType.NUMBERED),
+            p(5, "第三项", BlockType.NUMBERED),
+        )
+        assertEquals(
+            "1. 第一步\n2. 第二步\n过渡\n1. 重新开始\n2. 第三项",
+            BlockOps.copyText(blocks, blocks.mapTo(HashSet()) { it.id }),
+        )
+        // Copying a subset keeps document order and skips unselected blocks.
+        assertEquals("1. 第二步", BlockOps.copyText(blocks, setOf(2L)))
+    }
+
+    @Test
     fun `images can be appended and referenced`() {
         val blocks = listOf(p(1, ""))
         val withImages = BlockOps.appendImagesToBlock(blocks, 1, listOf("a.jpg", "b.jpg", "a.jpg"))

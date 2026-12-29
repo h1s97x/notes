@@ -1712,6 +1712,9 @@ private fun TableBlock(block: Block, palette: NotesPalette, tableCursor: TableCu
             TableActionButton(stringResource(R.string.table_delete_column), palette, enabled = table.columnCount > 1) {
                 viewModel.onTableDeleteColumn(block.id)
             }
+            TableActionButton(stringResource(R.string.table_delete_table), palette, enabled = true, danger = true) {
+                viewModel.onTableDelete(block.id)
+            }
         }
     }
 }
@@ -1721,6 +1724,7 @@ private fun TableActionButton(
     label: String,
     palette: NotesPalette,
     enabled: Boolean,
+    danger: Boolean = false,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -1729,7 +1733,11 @@ private fun TableActionButton(
             .pressable(enabled = enabled, scaleDown = 0.94f, onClick = onClick),
         shape = NotesShapes.Pill,
         color = palette.surfaceAlt,
-        contentColor = if (enabled) palette.body else palette.muted.copy(alpha = 0.4f),
+        contentColor = when {
+            !enabled -> palette.muted.copy(alpha = 0.4f)
+            danger -> palette.danger
+            else -> palette.body
+        },
     ) {
         Text(
             text = label,

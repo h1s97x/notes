@@ -181,6 +181,23 @@ class BlockOpsTest {
     }
 
     @Test
+    fun `delete table turns the block into an empty paragraph`() {
+        val blocks = listOf(
+            p(1, "前"),
+            Block(id = 2, type = BlockType.TABLE, table = TableData(listOf(listOf("a", "b"), listOf("c", "d")))),
+            p(3, "后"),
+        )
+        val updated = BlockOps.removeTable(blocks, 2)
+        assertEquals(3, updated.size)
+        assertEquals(BlockType.PARAGRAPH, updated[1].type)
+        assertEquals("", updated[1].text)
+        assertEquals(null, updated[1].table)
+        assertEquals(emptyList(), updated[1].ranges)
+        assertEquals(blocks, BlockOps.removeTable(blocks, 99))
+        assertEquals(blocks, BlockOps.removeTable(blocks, 1))
+    }
+
+    @Test
     fun `outline lists headings with indentation levels`() {
         val blocks = listOf(
             p(1, "大标题", BlockType.HEADING1),

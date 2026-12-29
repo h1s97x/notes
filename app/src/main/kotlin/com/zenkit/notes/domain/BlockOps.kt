@@ -217,6 +217,12 @@ object BlockOps {
         else block.copy(table = block.table.deleteColumn(column))
     }
 
+    /** Deletes a whole table by turning its block back into an empty paragraph. */
+    fun removeTable(blocks: List<Block>, blockId: Long): List<Block> = blocks.map { block ->
+        if (block.id != blockId || block.type != BlockType.TABLE) block
+        else block.copy(type = BlockType.PARAGRAPH, text = "", ranges = emptyList(), checked = false, table = null)
+    }
+
     fun copyText(blocks: List<Block>, ids: Set<Long>): String {
         val ordered = blocks.filter { it.id in ids }
         return ordered.joinToString("\n") { block ->

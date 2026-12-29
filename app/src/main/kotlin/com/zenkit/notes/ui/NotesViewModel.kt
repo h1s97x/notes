@@ -1263,6 +1263,23 @@ class NotesViewModel(
         }
     }
 
+    /** Deletes the whole table and leaves an empty paragraph ready for typing. */
+    fun onTableDelete(blockId: Long) {
+        val current = _editorState.value ?: return
+        val block = current.blocks.firstOrNull { it.id == blockId } ?: return
+        if (block.type != BlockType.TABLE) return
+        val blocks = BlockOps.removeTable(current.blocks, blockId)
+        mutateEditor {
+            it.copy(
+                blocks = blocks,
+                tableCursor = null,
+                selection = BlockSelection(blockId, 0, 0),
+                focusedBlockId = blockId,
+                focusRequest = FocusRequest(blockId, 0, ++focusNonce),
+            )
+        }
+    }
+
     // ---- Persistence core ----
 
     private fun resetHistory() {

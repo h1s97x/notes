@@ -254,6 +254,7 @@
     <string name="table_add_column">加列</string>
     <string name="table_delete_row">删行</string>
     <string name="table_delete_column">删列</string>
+    <string name="table_delete_table">删表</string>
     <string name="table_cell_hint">单元格</string>
     <string name="table_row_column">第 %1$d 行第 %2$d 列</string>
 

@@ -17,6 +17,17 @@ class LibraryRulesTest {
     }
 
     @Test
+    fun `clean truncates by code points and trims trailing spaces left by the cap`() {
+        val emoji = LibraryRules.clean("😀".repeat(30))
+
+        assertEquals(24, emoji.codePointCount(0, emoji.length))
+        assertEquals("😀".repeat(24), emoji)
+        assertEquals("a".repeat(23), LibraryRules.clean("a".repeat(23) + "  b"))
+        // Names whose first 24 units end in a space keep no trailing whitespace.
+        assertEquals("工作", LibraryRules.clean("  工作  "))
+    }
+
+    @Test
     fun `duplicate detection ignores case and the library being renamed`() {
         val libraries = listOf(
             Library(id = 1, name = "Work"),

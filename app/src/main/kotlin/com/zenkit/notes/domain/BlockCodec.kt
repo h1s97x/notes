@@ -46,8 +46,9 @@ object BlockCodec {
     }
 
     fun fromLegacyContent(content: String): List<Block> {
-        if (content.isBlank()) return emptyList()
-        return content.split('\n').mapIndexed { index, line ->
+        val normalized = content.replace("\r\n", "\n").replace('\r', '\n')
+        if (normalized.isBlank()) return emptyList()
+        return normalized.split('\n').mapIndexed { index, line ->
             Block(id = (index + 1).toLong(), type = BlockType.PARAGRAPH, text = line)
         }
     }

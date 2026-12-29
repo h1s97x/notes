@@ -52,6 +52,13 @@ class BlockCodecTest {
     }
 
     @Test
+    fun `legacy windows line endings become clean paragraph text`() {
+        val blocks = BlockCodec.fromLegacyContent("第一行\r\n第二行\r第三行\n")
+
+        assertEquals(listOf("第一行", "第二行", "第三行", ""), blocks.map { it.text })
+    }
+
+    @Test
     fun `broken json degrades to empty list`() {
         assertTrue(BlockCodec.decode("not json").isEmpty())
         assertTrue(BlockCodec.decode("").isEmpty())

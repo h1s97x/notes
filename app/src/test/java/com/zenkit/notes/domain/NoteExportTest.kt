@@ -106,4 +106,17 @@ class NoteExportTest {
         assertEquals("便签-20261228-1530.txt", untitled)
         assertEquals("zenkit-notes-backup-20261228-1530.json", backup)
     }
+
+    @Test
+    fun `header collapses ideographic spaces and long emoji file names stay intact`() {
+        assertEquals("周末 计划", NoteExport.pdfHeaderTitle("周末　计划"))
+        assertEquals("", NoteExport.pdfHeaderTitle("　 "))
+
+        val emojiName = NoteExport.exportFileName("便签", "😀".repeat(40), "md", now, zone)
+        assertEquals("便签-" + "😀".repeat(32) + "-20261228-1530.md", emojiName)
+
+        // Truncating right after a separator should not leave a dangling dash.
+        val dashed = NoteExport.exportFileName("便签", "a".repeat(31) + " b", "txt", now, zone)
+        assertEquals("便签-" + "a".repeat(31) + "-20261228-1530.txt", dashed)
+    }
 }

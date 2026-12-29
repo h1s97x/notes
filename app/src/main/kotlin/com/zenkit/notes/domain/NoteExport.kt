@@ -202,7 +202,7 @@ object NoteExport {
      * overly long titles are cut by code point with an ellipsis; blank titles render nothing.
      */
     fun pdfHeaderTitle(title: String): String {
-        val clean = title.trim().replace(Regex("\\s+"), " ")
+        val clean = TextUtil.collapseWhitespace(title)
         if (clean.isEmpty()) return ""
         val codePoints = clean.codePointCount(0, clean.length)
         if (codePoints <= PDF_HEADER_MAX_CODE_POINTS) return clean
@@ -220,12 +220,12 @@ object NoteExport {
         nowMillis: Long,
         zone: ZoneId,
     ): String {
-        val safe = title.trim()
+        val raw = title.trim()
             .map { ch -> if (ch in "\\/:*?\"<>|\n\r\t") ' ' else ch }
             .joinToString("")
             .trim()
             .replace(Regex("\\s+"), "-")
-            .take(32)
+        val safe = TextUtil.takeCodePoints(raw, 32).trimEnd('-')
         val stamp = fileTimeFormat.format(Instant.ofEpochMilli(nowMillis).atZone(zone))
         return if (safe.isEmpty()) "$prefix-$stamp.$extension" else "$prefix-$safe-$stamp.$extension"
     }

@@ -6,8 +6,14 @@ import java.util.Locale
 object LibraryRules {
     const val NAME_MAX_LENGTH = 24
 
-    /** Strips line breaks, trims and caps the length so stored names and UI input always agree. */
-    fun clean(name: String): String = name.replace("\r\n", " ").replace("\n", " ").replace("\r", " ").trim().take(NAME_MAX_LENGTH)
+    /**
+     * Strips line breaks, trims and caps the length (by code points, so emoji are never cut in
+     * half) so stored names and UI input always agree.
+     */
+    fun clean(name: String): String {
+        val flattened = name.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').trim()
+        return TextUtil.takeCodePoints(flattened, NAME_MAX_LENGTH).trim()
+    }
 
     fun isValid(name: String): Boolean = clean(name).isNotEmpty()
 

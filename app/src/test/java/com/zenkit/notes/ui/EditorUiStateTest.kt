@@ -46,9 +46,36 @@ class EditorUiStateTest {
     fun `table cursor clamps to table bounds`() {
         val oneByOne = TableData(listOf(listOf("only")))
         assertEquals(TableCursor(2, 0, 0), TableCursor(2, 4, 3).clampedTo(oneByOne))
+        assertEquals(TableCursor(2, 0, 0), TableCursor(2, -2, -1).clampedTo(oneByOne))
 
         val twoByTwo = TableData(listOf(listOf("a", "b"), listOf("c", "d")))
         assertEquals(TableCursor(2, 1, 1), TableCursor(2, 1, 1).clampedTo(twoByTwo))
         assertEquals(TableCursor(2, 0, 1), TableCursor(2, 1, 1).clampedTo(TableData(listOf(listOf("a", "b")))))
+        assertEquals(TableCursor(2, 0, 0), TableCursor(2, 1, 1).clampedTo(TableData(rows = emptyList())))
+    }
+
+    @Test
+    fun `tags and draft blankness track the editor fields`() {
+        val draft = EditorUiState(blocks = listOf(Block(id = 1, text = "  ")), tagsInput = "#工作 生活")
+        assertFalse(draft.isBlankDraft)
+        assertEquals(listOf("工作", "生活"), draft.tags)
+        assertTrue(EditorUiState(blocks = listOf(Block(id = 1, text = " "))).isBlankDraft)
+        assertTrue(EditorUiState().isNew)
+        assertFalse(EditorUiState(noteId = 5L).isNew)
+    }
+
+    @Test
+    fun `stats and outline proxies reflect current content`() {
+        val state = EditorUiState(
+            title = "标题",
+            blocks = listOf(
+                Block(id = 1, type = BlockType.HEADING1, text = "第一章"),
+                Block(id = 2, text = "正文"),
+            ),
+        )
+
+        assertEquals(7, state.stats.wordCount)
+        assertEquals(3, state.stats.blockCount)
+        assertEquals(listOf("第一章"), state.outline.map { it.title })
     }
 }

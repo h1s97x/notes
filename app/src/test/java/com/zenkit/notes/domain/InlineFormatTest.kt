@@ -108,4 +108,45 @@ class InlineFormatTest {
         assertFalse(InlineFormat.selectionAll(text, ranges, 0, 4) { it.bold })
         assertTrue(InlineFormat.selectionAll(text, ranges, 1, 2) { it.bold })
     }
+
+    @Test
+    fun `reversed or empty selections are no-ops`() {
+        val text = "abcdef"
+        val ranges = listOf(InlineRange(1, 3, bold = true))
+
+        assertFalse(InlineFormat.selectionAll(text, ranges, 3, 1) { it.bold })
+        assertFalse(InlineFormat.selectionAll(text, ranges, 2, 2) { it.bold })
+        assertEquals(
+            ranges,
+            InlineFormat.toggleFlag(text, ranges, 4, 2, { it.bold }) { r, on -> r.copy(bold = on) },
+        )
+        assertTrue(InlineFormat.toggleFlag(text, emptyList(), -5, 0, { it.bold }) { r, on -> r.copy(bold = on) }.isEmpty())
+        assertEquals(ranges, InlineFormat.setColor(text, ranges, 3, 3, 2))
+        assertTrue(InlineFormat.segments("", ranges).isEmpty())
+    }
+
+    @Test
+    fun `adjustForEdit shifts ranges for insertions before and inside them`() {
+        val ranges = listOf(InlineRange(1, 3, bold = true))
+
+        // Inserting before the range shifts it right, keeping its length.
+        assertEquals(
+            listOf(InlineRange(2, 4, bold = true)),
+            InlineFormat.adjustForEdit("abcd", "Xabcd", ranges),
+        )
+        // Inserting inside the range expands it to cover the inserted text.
+        assertEquals(
+            listOf(InlineRange(1, 4, bold = true)),
+            InlineFormat.adjustForEdit("abcd", "abXcd", ranges),
+        )
+        // Inserting after the range leaves it untouched.
+        assertEquals(ranges, InlineFormat.adjustForEdit("abcd", "abcdX", ranges))
+        // Identical text still sanitizes stale ranges and empty ranges stay empty.
+        assertEquals(
+            listOf(InlineRange(0, 3, bold = true)),
+            InlineFormat.adjustForEdit("abc", "abc", listOf(InlineRange(0, 10, bold = true))),
+        )
+        assertTrue(InlineFormat.adjustForEdit("abc", "abc", listOf(InlineRange(5, 8, bold = true))).isEmpty())
+        assertTrue(InlineFormat.adjustForEdit("abc", "ab", emptyList()).isEmpty())
+    }
 }

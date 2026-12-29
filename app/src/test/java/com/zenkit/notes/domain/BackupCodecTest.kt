@@ -58,4 +58,52 @@ class BackupCodecTest {
         assertTrue(BackupCodec.decode("{\"app\":\"zenkit-notes\",\"notes\":[]}")?.notes?.isEmpty() == true)
         assertTrue(MiniJson.parseObject("{\"a\":\"\\u4f60\\u597d\\n\",\"b\":[1,2.5,true,null]}") != null)
     }
+
+    @Test
+    fun `malformed entries are skipped while valid records keep safe defaults`() {
+        val payload = BackupCodec.decode(
+            """
+            {
+              "app": "zenkit-notes",
+              "libraries": [null, 5, {"name": "   "}, {"name": " 工作 ", "createdAt": "bad"}],
+              "notes": [
+                null,
+                "not-an-object",
+                {
+                  "title": "只标题",
+                  "tags": ["Work", "work", 5, " #生活 "],
+                  "blocks": "{broken",
+                  "libraryId": "missing"
+                }
+              ]
+            }
+            """.trimIndent(),
+        )!!
+
+        assertEquals(listOf(Library(id = 0, name = "工作", createdAt = 0)), payload.libraries)
+        val note = payload.notes.single()
+        assertEquals("只标题", note.title)
+        assertTrue(note.blocks.isEmpty())
+        assertEquals(listOf("Work", "生活"), note.tags)
+        assertEquals(false, note.pinned)
+        assertNull(note.libraryId)
+        assertEquals(0L, note.createdAt)
+        assertEquals(0L, note.updatedAt)
+        assertNull(note.deletedAt)
+    }
+
+    @Test
+    fun `backups without app marker are accepted and deletedAt survives`() {
+        val payload = BackupCodec.decode(
+            "{\"notes\":[{\"title\":\"回收站便签\",\"deletedAt\":123,\"libraryId\":4}]}",
+        )!!
+
+        assertTrue(payload.libraries.isEmpty())
+        val note = payload.notes.single()
+        assertEquals("回收站便签", note.title)
+        assertEquals(123L, note.deletedAt)
+        assertEquals(4L, note.libraryId)
+        val blankApp = BackupCodec.decode("{\"app\":\"\",\"notes\":[]}")
+        assertTrue(blankApp != null && blankApp.notes.isEmpty())
+    }
 }

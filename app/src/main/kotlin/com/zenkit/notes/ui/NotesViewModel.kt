@@ -823,16 +823,17 @@ class NotesViewModel(
             runCatching { awaitSavesClean() }
             persistMutex.withLock {
                 val latest = _editorState.value ?: return@withLock
+                if (latest.hasUnsavedChanges) {
+                    // The final save failed (or a new draft never got saved): trashing now would
+                    // silently drop the latest text, so keep the editor open with an error state.
+                    _editorState.value = latest.copy(isClosing = false, saveFailed = true)
+                    return@withLock
+                }
                 val id = latest.noteId
                 if (id == null) {
-                    if (latest.hasUnsavedChanges) {
-                        // A new draft that could not be saved has nothing to trash yet: keep the
-                        // editor open instead of discarding the text silently.
-                        _editorState.value = latest.copy(isClosing = false, saveFailed = true)
-                    } else {
-                        _editorState.value = null
-                        resetHistory()
-                    }
+                    // A blank new draft that was never persisted has nothing to trash.
+                    _editorState.value = null
+                    resetHistory()
                     return@withLock
                 }
                 if (runCatching { store.moveToTrash(id, clock()) }.isSuccess) {

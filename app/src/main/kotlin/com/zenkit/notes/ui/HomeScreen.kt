@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,9 +134,9 @@ fun HomeScreen(
             value = System.currentTimeMillis()
         }
     }
-    var showMenu by remember { mutableStateOf(false) }
-    var showFilterSheet by remember { mutableStateOf(false) }
-    var showLibrarySheet by remember { mutableStateOf(false) }
+    var showMenu by rememberSaveable { mutableStateOf(false) }
+    var showFilterSheet by rememberSaveable { mutableStateOf(false) }
+    var showLibrarySheet by rememberSaveable { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Note?>(null) }
     var pendingDeleteLibrary by remember { mutableStateOf<Library?>(null) }
     var pendingRenameLibrary by remember { mutableStateOf<Library?>(null) }
@@ -1396,7 +1397,7 @@ private fun LibrarySheet(
     onRequestDelete: (Library) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     var createError by remember { mutableStateOf<String?>(null) }
     val renameLabel = stringResource(R.string.library_rename_action, "%s")
     val libraryDeleteLabel = stringResource(R.string.library_delete_action, "%s")

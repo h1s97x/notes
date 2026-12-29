@@ -182,17 +182,17 @@ fun EditorScreen(
     val heights = remember { mutableStateMapOf<Long, Float>() }
     val focusers = remember { mutableStateMapOf<Long, FocusRequester>() }
 
-    var showMenu by remember(state.sessionId) { mutableStateOf(false) }
-    var showTagDialog by remember(state.sessionId) { mutableStateOf(false) }
-    var showLibraryDialog by remember(state.sessionId) { mutableStateOf(false) }
-    var showOutline by remember(state.sessionId) { mutableStateOf(false) }
-    var showBlockTypeSheet by remember(state.sessionId) { mutableStateOf(false) }
-    var showDeleteDialog by remember(state.sessionId) { mutableStateOf(false) }
-    var confirmDeleteBlocks by remember(state.sessionId) { mutableStateOf(false) }
+    var showMenu by rememberSaveable(state.sessionId) { mutableStateOf(false) }
+    var showTagDialog by rememberSaveable(state.sessionId) { mutableStateOf(false) }
+    var showLibraryDialog by rememberSaveable(state.sessionId) { mutableStateOf(false) }
+    var showOutline by rememberSaveable(state.sessionId) { mutableStateOf(false) }
+    var showBlockTypeSheet by rememberSaveable(state.sessionId) { mutableStateOf(false) }
+    var showDeleteDialog by rememberSaveable(state.sessionId) { mutableStateOf(false) }
+    var confirmDeleteBlocks by rememberSaveable(state.sessionId) { mutableStateOf(false) }
     // Saved across configuration changes (rotation, resizing) so the photo picker / SAF export
     // result that arrives after the Activity is recreated still targets the right block / format.
     var pickImageBlockId by rememberSaveable(state.sessionId) { mutableStateOf<Long?>(null) }
-    var showExportSheet by remember(state.sessionId) { mutableStateOf(false) }
+    var showExportSheet by rememberSaveable(state.sessionId) { mutableStateOf(false) }
     var pendingExportFormat by rememberSaveable(state.sessionId) { mutableStateOf<ExportFormat?>(null) }
     val exporting by viewModel.exporting.collectAsStateWithLifecycle()
     val context = LocalContext.current

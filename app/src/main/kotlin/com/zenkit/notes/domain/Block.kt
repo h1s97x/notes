@@ -155,11 +155,11 @@ object Blocks {
     }
 
     fun stats(title: String, blocks: List<Block>): DocumentStats {
-        var count = title.count { !it.isWhitespace() && !it.isISOControl() }
+        var count = visibleLength(title)
         var blockCount = if (title.isNotBlank()) 1 else 0
         for (block in blocks) {
             val text = plainText(block)
-            count += text.count { !it.isWhitespace() && !it.isISOControl() }
+            count += visibleLength(text)
             if (block.type != BlockType.DIVIDER && (text.isNotBlank() || block.type == BlockType.IMAGE)) {
                 blockCount++
             }
@@ -167,7 +167,26 @@ object Blocks {
         return DocumentStats(wordCount = count, blockCount = blockCount)
     }
 
-    fun nextId(blocks: List<Block>): Long = (blocks.maxOfOrNull { it.id } ?: 0L) + 1L
+    private fun visibleLength(text: String): Int {
+        var count = 0
+        var index = 0
+        while (index < text.length) {
+            val codePoint = text.codePointAt(index)
+            if (!Character.isWhitespace(codePoint) && !Character.isISOControl(codePoint)) count++
+            index += Character.charCount(codePoint)
+        }
+        return count
+    }
+
+    fun nextId(blocks: List<Block>): Long {
+        val max = blocks.maxOfOrNull { it.id } ?: 0L
+        if (max in 0L until Long.MAX_VALUE) return max + 1L
+        // Negative or saturated ids: fall back to the smallest unused positive id.
+        val used = blocks.mapTo(HashSet()) { it.id }
+        var candidate = 1L
+        while (candidate in used) candidate++
+        return candidate
+    }
 
     fun paragraph(id: Long, type: BlockType = BlockType.PARAGRAPH): Block = when (type) {
         BlockType.TABLE -> Block(id = id, type = BlockType.TABLE, table = TableData(listOf(listOf("", ""), listOf("", ""))))

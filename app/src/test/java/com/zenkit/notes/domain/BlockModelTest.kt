@@ -63,6 +63,24 @@ class BlockModelTest {
     }
 
     @Test
+    fun `nextId avoids overflow and non positive ids`() {
+        assertEquals(1L, Blocks.nextId(listOf(Block(id = Long.MAX_VALUE))))
+        assertEquals(1L, Blocks.nextId(listOf(Block(id = -5L), Block(id = -1L))))
+        assertEquals(
+            3L,
+            Blocks.nextId(listOf(Block(id = Long.MAX_VALUE), Block(id = 1L), Block(id = 2L))),
+        )
+    }
+
+    @Test
+    fun `stats count non BMP emoji as single characters`() {
+        val stats = Blocks.stats("😀", listOf(Block(id = 1, text = "😀a")))
+
+        assertEquals(3, stats.wordCount)
+        assertEquals(2, stats.blockCount)
+    }
+
+    @Test
     fun `stats ignore control characters and count only visible blocks`() {
         val blocks = listOf(
             Block(id = 1, text = "a\u0001 b"),

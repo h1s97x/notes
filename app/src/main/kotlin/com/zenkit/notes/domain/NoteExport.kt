@@ -78,7 +78,11 @@ object NoteExport {
                 BlockType.DIVIDER -> append("---\n\n")
                 BlockType.HIGHLIGHT -> append("== ").append(inlineMarkdown(block)).append(" ==\n\n")
                 BlockType.CODE -> append("```\n").append(block.text).append("\n```\n\n")
-                BlockType.IMAGE -> append("![图片](").append(block.images.firstOrNull().orEmpty()).append(")\n\n")
+                BlockType.IMAGE -> {
+                    for (name in block.images) {
+                        append("![图片](").append(name).append(")\n\n")
+                    }
+                }
                 BlockType.TABLE -> {
                     val table = block.table
                     if (table != null && table.rowCount > 0) {
@@ -221,7 +225,7 @@ object NoteExport {
         zone: ZoneId,
     ): String {
         val raw = title.trim()
-            .map { ch -> if (ch in "\\/:*?\"<>|\n\r\t") ' ' else ch }
+            .map { ch -> if (ch in "\\/:*?\"<>|" || ch.isISOControl()) ' ' else ch }
             .joinToString("")
             .trim()
             .replace(Regex("\\s+"), "-")

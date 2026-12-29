@@ -105,6 +105,23 @@ class NoteExportTest {
         assertEquals("便签-周末-计划-A-B-C-20261228-1530.md", name)
         assertEquals("便签-20261228-1530.txt", untitled)
         assertEquals("zenkit-notes-backup-20261228-1530.json", backup)
+
+        val control = NoteExport.exportFileName("便签", "周末\u0000计划\u0007A", "md", now, zone)
+        assertEquals("便签-周末-计划-A-20261228-1530.md", control)
+    }
+
+    @Test
+    fun `markdown export keeps every image in a multi image block and skips empty ones`() {
+        val md = NoteExport.toMarkdown(
+            "",
+            listOf(
+                Block(id = 1, type = BlockType.IMAGE, images = listOf("a.jpg", "b.png")),
+                Block(id = 2, type = BlockType.IMAGE),
+                Block(id = 3, type = BlockType.PARAGRAPH, text = "完"),
+            ),
+        )
+
+        assertEquals("![图片](a.jpg)\n\n![图片](b.png)\n\n完\n", md)
     }
 
     @Test

@@ -95,7 +95,7 @@ fun LibraryPickerDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(
                         value = newName,
-                        onValueChange = { raw -> newName = LibraryRules.clean(raw.replace("\n", "")) },
+                        onValueChange = { raw -> newName = LibraryRules.limitInput(raw) },
                         modifier = Modifier
                             .weight(1f)
                             .clip(NotesShapes.Control)
@@ -229,7 +229,7 @@ fun LibraryNameDialog(
                     BasicTextField(
                         value = value,
                         onValueChange = { raw ->
-                            val limited = LibraryRules.clean(raw.text.replace("\n", ""))
+                            val limited = LibraryRules.limitInput(raw.text)
                             value = if (limited != raw.text) {
                                 raw.copy(text = limited, selection = TextRange(limited.length))
                             } else {

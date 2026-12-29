@@ -1419,7 +1419,7 @@ private fun LibrarySheet(
                 BasicTextField(
                     value = name,
                     onValueChange = { raw ->
-                        name = LibraryRules.clean(raw.replace("\n", ""))
+                        name = LibraryRules.limitInput(raw)
                         createError = null
                     },
                     modifier = Modifier

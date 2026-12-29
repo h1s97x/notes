@@ -28,6 +28,22 @@ class LibraryRulesTest {
     }
 
     @Test
+    fun `limitInput preserves spaces while typing and caps by code points`() {
+        // Interior and trailing spaces survive so multi-word names can be typed character by character.
+        assertEquals("工作 计划", LibraryRules.limitInput("工作 计划"))
+        assertEquals("Work ", LibraryRules.limitInput("Work "))
+        assertEquals("  工作", LibraryRules.limitInput("  工作"))
+        // Line breaks are flattened just like clean does.
+        assertEquals("a b", LibraryRules.limitInput("a\r\nb"))
+        // Length is capped by code points without trimming.
+        assertEquals("a".repeat(23) + " ", LibraryRules.limitInput("a".repeat(23) + " x"))
+        assertEquals("😀".repeat(24), LibraryRules.limitInput("😀".repeat(30)))
+        // Confirm-time clean still removes surrounding spaces.
+        assertEquals("工作 计划", LibraryRules.clean(LibraryRules.limitInput(" 工作 计划 ")))
+        assertEquals("a b", LibraryRules.clean(LibraryRules.limitInput("a\nb")))
+    }
+
+    @Test
     fun `duplicate detection ignores case and the library being renamed`() {
         val libraries = listOf(
             Library(id = 1, name = "Work"),

@@ -454,7 +454,9 @@ class ExportRenderer(context: Context, private val imageStore: ImageStore) {
                     gap(theme.body * 0.85f)
                 }
                 BlockType.IMAGE -> {
-                    val names: List<String?> = if (block.images.isEmpty()) listOf(null) else block.images
+                    // Match TXT / Markdown / HTML export: a block without image files renders nothing.
+                    if (block.images.isEmpty()) continue
+                    val names: List<String?> = block.images
                     val cols = when (names.size) {
                         1 -> 1
                         2 -> 2

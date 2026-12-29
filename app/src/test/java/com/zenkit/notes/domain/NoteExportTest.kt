@@ -229,4 +229,104 @@ class NoteExportTest {
         assertEquals("便签-20261228-1530.md", NoteExport.exportFileName("便签", "----", "md", now, zone))
         assertEquals("便签-20261228-1530.md", NoteExport.exportFileName("便签", "   ", "md", now, zone))
     }
+
+    @Test
+    fun `ragged tables pad missing cells consistently across exports`() {
+        val block = Block(
+            id = 1,
+            type = BlockType.TABLE,
+            table = TableData(listOf(listOf("a", "b"), listOf("c"))),
+        )
+
+        assertEquals("a\tb\nc\n", NoteExport.toTxt("", listOf(block)))
+        assertEquals("| a | b |\n| --- | --- |\n| c |  |\n", NoteExport.toMarkdown("", listOf(block)))
+        val html = NoteExport.toHtml("", listOf(block))
+        assertTrue(html.contains("<tr><th>a</th><th>b</th></tr>"))
+        assertTrue(html.contains("<tr><td>c</td><td></td></tr>"))
+    }
+
+    @Test
+    fun `markdown table cells escape pipes and flatten newlines`() {
+        val block = Block(
+            id = 1,
+            type = BlockType.TABLE,
+            table = TableData(listOf(listOf("a|b", "x\ny"))),
+        )
+
+        assertEquals("| a\\|b | x y |\n| --- | --- |\n", NoteExport.toMarkdown("", listOf(block)))
+    }
+
+    @Test
+    fun `html and markdown cover highlight bullet subtitle quote and code blocks`() {
+        val blocks = listOf(
+            Block(id = 1, type = BlockType.HEADING2, text = "二级"),
+            Block(id = 2, type = BlockType.HEADING3, text = "三级"),
+            Block(id = 3, type = BlockType.SUBTITLE, text = "副标题"),
+            Block(id = 4, type = BlockType.BULLET, text = "条目"),
+            Block(id = 5, type = BlockType.HIGHLIGHT, text = "重点"),
+            Block(id = 6, type = BlockType.QUOTE, text = "引用"),
+            Block(id = 7, type = BlockType.CODE, text = "**not bold** <tag>"),
+        )
+
+        val md = NoteExport.toMarkdown("", blocks)
+        assertTrue(md.contains("### 二级"))
+        assertTrue(md.contains("#### 三级"))
+        assertTrue(md.contains("#### 副标题"))
+        assertTrue(md.contains("- 条目"))
+        assertTrue(md.contains("== 重点 =="))
+        assertTrue(md.contains("> 引用"))
+        assertTrue(md.contains("```\n**not bold** <tag>\n```"))
+
+        val html = NoteExport.toHtml("", blocks)
+        assertTrue(html.contains("<h3>二级</h3>"))
+        assertTrue(html.contains("<h4>三级</h4>"))
+        assertTrue(html.contains("<h4>副标题</h4>"))
+        assertTrue(html.contains("<ul><li>条目</li></ul>"))
+        assertTrue(html.contains("<div class=\"highlight\">重点</div>"))
+        assertTrue(html.contains("<blockquote>引用</blockquote>"))
+        assertTrue(html.contains("<pre><code>**not bold** &lt;tag&gt;</code></pre>"))
+    }
+
+    @Test
+    fun `html escapes quotes in titles and falls back for blank titles`() {
+        val html = NoteExport.toHtml("\"引号\" & <尖括号>", emptyList())
+        assertTrue(html.contains("<title>&quot;引号&quot; &amp; &lt;尖括号&gt;</title>"))
+        assertTrue(html.contains("<h1>&quot;引号&quot; &amp; &lt;尖括号&gt;</h1>"))
+
+        val blank = NoteExport.toHtml("   ", emptyList())
+        assertTrue(blank.contains("<title>便签</title>"))
+        assertFalse(blank.contains("<h1>"))
+    }
+
+    @Test
+    fun `pdf header leaves titles at the limit untouched and truncates past it`() {
+        val exact = "计".repeat(40)
+        assertEquals(exact, NoteExport.pdfHeaderTitle(exact))
+        assertEquals("计".repeat(39) + "…", NoteExport.pdfHeaderTitle("计".repeat(41)))
+    }
+
+    @Test
+    fun `export file names collapse internal whitespace and keep the limit exact`() {
+        assertEquals(
+            "便签-A-B-C-20261228-1530.md",
+            NoteExport.exportFileName("便签", "A\tB\nC", "md", now, zone),
+        )
+        assertEquals(
+            "便签-" + "a".repeat(32) + "-20261228-1530.md",
+            NoteExport.exportFileName("便签", "a".repeat(32), "md", now, zone),
+        )
+    }
+
+    @Test
+    fun `txt divider is followed by a single newline before the next block`() {
+        val txt = NoteExport.toTxt(
+            "",
+            listOf(
+                Block(id = 1, type = BlockType.DIVIDER),
+                Block(id = 2, text = "正文"),
+            ),
+        )
+
+        assertEquals("————————\n正文\n", txt)
+    }
 }

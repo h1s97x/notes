@@ -259,4 +259,114 @@ class InlineFormatTest {
         // Deleting part of a styled range drops it instead of drifting partially.
         assertTrue(InlineFormat.adjustForEdit("abcd", "ab", listOf(InlineRange(1, 3, bold = true))).isEmpty())
     }
+
+    @Test
+    fun `sanitize prefers the last covering range on layered overlaps`() {
+        val cleaned = InlineFormat.sanitize(
+            "abcdef",
+            listOf(
+                InlineRange(0, 5, bold = true),
+                InlineRange(1, 4, italic = true),
+                InlineRange(2, 3, underline = true),
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                InlineRange(0, 1, bold = true),
+                InlineRange(1, 2, italic = true),
+                InlineRange(2, 3, underline = true),
+                InlineRange(3, 4, italic = true),
+                InlineRange(4, 5, bold = true),
+            ),
+            cleaned,
+        )
+    }
+
+    @Test
+    fun `segments include unstyled gaps before between and after ranges`() {
+        val text = "abcde"
+        val segments = InlineFormat.segments(
+            text,
+            listOf(InlineRange(1, 2, bold = true), InlineRange(3, 4, italic = true)),
+        )
+
+        assertEquals(
+            listOf(
+                InlineRange(0, 1),
+                InlineRange(1, 2, bold = true),
+                InlineRange(2, 3),
+                InlineRange(3, 4, italic = true),
+                InlineRange(4, 5),
+            ),
+            segments,
+        )
+    }
+
+    @Test
+    fun `applyRange drops spans whose update removes every style`() {
+        val text = "abcdef"
+        val styled = listOf(InlineRange(1, 5, bold = true))
+        // Clearing bold from the middle leaves two bold pieces.
+        assertEquals(
+            listOf(InlineRange(1, 2, bold = true), InlineRange(4, 5, bold = true)),
+            InlineFormat.applyRange(text, styled, 2, 4) { it.copy(bold = false) },
+        )
+        // Clearing color keeps other styles on the span.
+        val colored = listOf(InlineRange(0, 4, bold = true, color = 2))
+        assertEquals(
+            listOf(InlineRange(0, 2, bold = true), InlineRange(2, 4, bold = true, color = 2)),
+            InlineFormat.setColor(text, colored, 0, 2, 0),
+        )
+    }
+
+    @Test
+    fun `adjustForEdit shifts multiple ranges together around insertion and deletion`() {
+        val ranges = listOf(InlineRange(1, 2, bold = true), InlineRange(4, 5, italic = true))
+
+        assertEquals(
+            listOf(InlineRange(3, 4, bold = true), InlineRange(6, 7, italic = true)),
+            InlineFormat.adjustForEdit("abcdef", "XXabcdef", ranges),
+        )
+        assertEquals(
+            listOf(InlineRange(1, 2, bold = true), InlineRange(3, 4, italic = true)),
+            InlineFormat.adjustForEdit("abcdef", "abdef", ranges),
+        )
+    }
+
+    @Test
+    fun `adjustForEdit keeps replacement text styled and insertion at the end unstyled`() {
+        assertEquals(
+            listOf(InlineRange(1, 4, bold = true)),
+            InlineFormat.adjustForEdit("abcd", "aXYZd", listOf(InlineRange(1, 3, bold = true))),
+        )
+        // Inserting right after a styled range leaves the new character outside it.
+        assertEquals(
+            listOf(InlineRange(1, 3, bold = true)),
+            InlineFormat.adjustForEdit("abcd", "abcXd", listOf(InlineRange(1, 3, bold = true))),
+        )
+    }
+
+    @Test
+    fun `toggleFlag keeps other styles when removing one flag`() {
+        val ranges = listOf(InlineRange(0, 4, bold = true, italic = true))
+        val removed = InlineFormat.toggleFlag("abcdef", ranges, 0, 4, { it.bold }) { r, on -> r.copy(bold = on) }
+
+        assertEquals(listOf(InlineRange(0, 4, italic = true)), removed)
+    }
+
+    @Test
+    fun `color and highlight clamp selections and extend mixed selections`() {
+        val text = "hello"
+        val ranges = listOf(InlineRange(0, 2, highlight = 1))
+
+        assertEquals(
+            listOf(InlineRange(0, 1, highlight = 1), InlineRange(1, 5, highlight = 2)),
+            InlineFormat.setHighlight(text, ranges, 1, 99, 2),
+        )
+        assertEquals(
+            listOf(InlineRange(0, 5, color = 4)),
+            InlineFormat.setColor(text, emptyList(), -3, 99, 4),
+        )
+    }
 }

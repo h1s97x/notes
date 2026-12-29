@@ -124,4 +124,21 @@ class NoteSearchTest {
         assertEquals(listOf("工作"), NoteSearch.tokenize("##工作 工作 #工作"))
         assertEquals(listOf("a", "周末"), NoteSearch.tokenize("a　周末\ta"))
     }
+
+    @Test
+    fun `hidden text in divider and image blocks is not searchable`() {
+        val notes = listOf(
+            Note(
+                id = 1,
+                blocks = listOf(
+                    Block(id = 1, type = BlockType.IMAGE, text = "隐藏图片字", images = listOf("a.jpg")),
+                    Block(id = 2, type = BlockType.DIVIDER, text = "隐藏分割字"),
+                    Block(id = 3, text = "正文"),
+                ),
+            ),
+        )
+
+        assertTrue(NoteSearch.filter(notes, "隐藏", null).isEmpty())
+        assertEquals(1, NoteSearch.filter(notes, "正文", null).size)
+    }
 }

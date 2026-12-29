@@ -669,4 +669,52 @@ class BlockOpsTest {
         assertEquals(BlockType.TODO, reverted[3].type)
         assertFalse(reverted[3].checked)
     }
+
+    @Test
+    fun `split on newlines ignores missing blocks and text without a line break`() {
+        val blocks = listOf(p(1, "abc"))
+
+        val missing = BlockOps.splitOnNewlines(blocks, 99L, "a\nb", 3)
+        assertEquals(blocks, missing.blocks)
+        assertNull(missing.focusBlockId)
+
+        val noBreak = BlockOps.splitOnNewlines(blocks, 1L, "abc", 3)
+        assertEquals(blocks, noBreak.blocks)
+        assertNull(noBreak.focusBlockId)
+    }
+
+    @Test
+    fun `split on newlines creates empty middle blocks and puts the cursor in the last line`() {
+        val blocks = listOf(p(1, "x"))
+        val result = BlockOps.splitOnNewlines(blocks, 1L, "a\n\nb", 4)
+
+        assertEquals(listOf("a", "", "b"), result.blocks.map { it.text })
+        assertEquals(listOf(1L, 2L, 3L), result.blocks.map { it.id })
+        assertTrue(result.blocks.all { it.type == BlockType.PARAGRAPH })
+        assertEquals(3L, result.focusBlockId)
+        assertEquals(1, result.cursor)
+    }
+
+    @Test
+    fun `merge into a code current block keeps the previous text and ranges`() {
+        val blocks = listOf(
+            Block(id = 1, type = BlockType.PARAGRAPH, text = "ab", ranges = listOf(InlineRange(0, 2, bold = true))),
+            Block(id = 2, type = BlockType.CODE, text = "code"),
+        )
+
+        val result = BlockOps.mergeWithPrevious(blocks, 2L, cursorInBlock = 2)!!
+        val merged = result.blocks.single()
+        assertEquals("abcode", merged.text)
+        assertEquals(BlockType.PARAGRAPH, merged.type)
+        assertEquals(listOf(InlineRange(0, 2, bold = true)), merged.ranges)
+        assertEquals(1L, result.focusBlockId)
+        assertEquals(4, result.cursor)
+    }
+
+    @Test
+    fun `remove blocks with empty ids keeps blocks and removing everything yields a fresh id`() {
+        val blocks = listOf(p(1, "一"), p(2, "二"))
+        assertEquals(blocks, BlockOps.removeBlocks(blocks, emptySet()))
+        assertEquals(listOf(3L), BlockOps.removeBlocks(blocks, setOf(1L, 2L)).map { it.id })
+    }
 }

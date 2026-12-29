@@ -180,6 +180,7 @@ sealed interface NotesEvent {
     data object BackupImportFailed : NotesEvent
     data object ExportFailed : NotesEvent
     data class ExportDone(val format: ExportFormat, val truncated: Boolean) : NotesEvent
+    data object NoteLoadFailed : NotesEvent
 }
 
 class NotesViewModel(
@@ -689,10 +690,16 @@ class NotesViewModel(
         resetHistory()
         _editorState.value = EditorUiState(sessionId = session, isLoading = true)
         viewModelScope.launch {
-            val note = runCatching { store.findById(id) }.getOrNull()
+            val result = runCatching { store.findById(id) }
             val current = _editorState.value
             if (current == null || current.sessionId != session) return@launch
-            _editorState.value = note?.toEditorState(session)
+            if (result.isFailure) {
+                // A storage error is not a deleted note: close the editor and tell the user.
+                _editorState.value = null
+                _events.tryEmit(NotesEvent.NoteLoadFailed)
+                return@launch
+            }
+            _editorState.value = result.getOrNull()?.toEditorState(session)
         }
     }
 

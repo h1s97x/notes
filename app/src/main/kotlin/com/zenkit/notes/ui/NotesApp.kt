@@ -98,6 +98,7 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     event.libraryName?.let { context.getString(R.string.library_moved_snackbar, it) }
                         ?: context.getString(R.string.library_removed_snackbar)
                 NotesEvent.ExportFailed -> context.getString(R.string.export_failed)
+                NotesEvent.NoteLoadFailed -> context.getString(R.string.note_load_failed)
                 is NotesEvent.ExportDone -> when {
                     !event.truncated -> context.getString(R.string.export_success)
                     event.format.ext == "png" -> context.getString(R.string.export_image_truncated)

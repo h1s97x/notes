@@ -934,6 +934,9 @@ class NotesViewModel(
             libraryId = snapshot.libraryId,
             revision = current.revision + 1,
             hasUnsavedChanges = true,
+            // A fresh edit supersedes the previous failure: back/close must retry the save
+            // instead of treating the editor as "failure already shown" and dropping this edit.
+            saveFailed = false,
             focusedBlockId = null,
             selection = null,
             selectedBlockIds = emptySet(),
@@ -1630,6 +1633,9 @@ class NotesViewModel(
         _editorState.value = updated.copy(
             revision = current.revision + 1,
             hasUnsavedChanges = true,
+            // Editing again after a failed save clears the stale error state so the status line
+            // returns to pending and a quick back press saves the new text instead of discarding it.
+            saveFailed = false,
             undoCount = history.undoCount,
             redoCount = history.redoCount,
         )

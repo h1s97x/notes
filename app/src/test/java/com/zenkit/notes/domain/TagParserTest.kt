@@ -52,4 +52,21 @@ class TagParserTest {
         assertEquals(tags, TagCodec.decode(TagCodec.encode(tags)))
         assertEquals(emptyList(), TagCodec.decode(""))
     }
+
+    @Test
+    fun `append and remove keep the tag limit`() {
+        val full = "一 二 三 四 五 六 七 八"
+
+        assertEquals(full, TagParser.append(full, "九"))
+        assertEquals(full, TagParser.append(full, "三"))
+        assertEquals("一 三", TagParser.remove("一 二 三", "二"))
+    }
+
+    @Test
+    fun `emoji tags are capped by code point without splitting pairs`() {
+        val tag = TagParser.parse("😀".repeat(15)).single()
+
+        assertEquals("😀".repeat(12), tag)
+        assertEquals(12, tag.codePointCount(0, tag.length))
+    }
 }

@@ -149,4 +149,22 @@ class InlineFormatTest {
         assertTrue(InlineFormat.adjustForEdit("abc", "abc", listOf(InlineRange(5, 8, bold = true))).isEmpty())
         assertTrue(InlineFormat.adjustForEdit("abc", "ab", emptyList()).isEmpty())
     }
+
+    @Test
+    fun `sanitize merges adjacent identical styles and resolves overlaps deterministically`() {
+        val merged = InlineFormat.sanitize(
+            "abcd",
+            listOf(InlineRange(0, 2, bold = true), InlineRange(2, 4, bold = true)),
+        )
+        assertEquals(listOf(InlineRange(0, 4, bold = true)), merged)
+
+        val overlap = InlineFormat.sanitize(
+            "abcd",
+            listOf(InlineRange(0, 3, bold = true), InlineRange(2, 4, italic = true)),
+        )
+        assertEquals(
+            listOf(InlineRange(0, 2, bold = true), InlineRange(2, 4, italic = true)),
+            overlap,
+        )
+    }
 }

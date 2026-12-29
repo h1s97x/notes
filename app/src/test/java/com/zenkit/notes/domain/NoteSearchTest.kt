@@ -94,4 +94,10 @@ class NoteSearchTest {
     fun `tokenize deduplicates repeated terms`() {
         assertEquals(listOf("工作", "周报"), NoteSearch.tokenize("#工作 工作 周报"))
     }
+
+    @Test
+    fun `hash only query matches everything and unknown tag matches nothing`() {
+        assertEquals(listOf(1L, 2L, 3L), NoteSearch.filter(notes, "#", null).map { it.id })
+        assertTrue(NoteSearch.filter(notes, "", "不存在的标签").isEmpty())
+    }
 }

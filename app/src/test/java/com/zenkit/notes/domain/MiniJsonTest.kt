@@ -95,4 +95,14 @@ class MiniJsonTest {
         assertEquals(listOf(1.0, "x"), obj.list("l"))
         assertTrue(obj.list("missing").isEmpty())
     }
+
+    @Test
+    fun `escaped surrogate pairs empty containers and duplicate keys are handled`() {
+        assertEquals("😀", MiniJson.parse("\"\\ud83d\\ude00\""))
+        assertEquals(
+            "{\"neg\":-0.5,\"list\":[],\"map\":{}}",
+            MiniJson.stringify(linkedMapOf("neg" to -0.5, "list" to emptyList<String>(), "map" to emptyMap<String, Any?>())),
+        )
+        assertEquals(2.0, MiniJson.parseObject("{\"a\":1,\"a\":2}")!!["a"])
+    }
 }

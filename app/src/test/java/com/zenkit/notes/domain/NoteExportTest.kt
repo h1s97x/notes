@@ -119,4 +119,24 @@ class NoteExportTest {
         val dashed = NoteExport.exportFileName("便签", "a".repeat(31) + " b", "txt", now, zone)
         assertEquals("便签-" + "a".repeat(31) + "-20261228-1530.txt", dashed)
     }
+
+    @Test
+    fun `numbered lists restart after interruption and empty notes export safely`() {
+        val numbered = listOf(
+            Block(id = 1, type = BlockType.NUMBERED, text = "一"),
+            Block(id = 2, type = BlockType.NUMBERED, text = "二"),
+            Block(id = 3, type = BlockType.PARAGRAPH, text = "中断"),
+            Block(id = 4, type = BlockType.NUMBERED, text = "重新开始"),
+        )
+        val md = NoteExport.toMarkdown("", numbered)
+        assertTrue(md.contains("1. 一"))
+        assertTrue(md.contains("2. 二"))
+        assertTrue(md.contains("1. 重新开始"))
+
+        val html = NoteExport.toHtml("", numbered)
+        assertTrue(html.contains("<ol start=\"1\"><li>一</li></ol>"))
+        assertTrue(html.contains("<ol start=\"2\"><li>二</li></ol>"))
+        assertTrue(NoteExport.toHtml("", emptyList()).contains("<title>便签</title>"))
+        assertEquals("\n", NoteExport.toTxt("", emptyList()))
+    }
 }

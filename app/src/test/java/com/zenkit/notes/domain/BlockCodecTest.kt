@@ -185,6 +185,31 @@ class BlockCodecTest {
     }
 
     @Test
+    fun `non text blocks drop hidden text and ranges`() {
+        val decoded = BlockCodec.decode(
+            """
+            [
+              {"id": 1, "t": "IMAGE", "x": "隐藏", "r": [{"s": 0, "e": 2, "b": true}], "im": ["a.jpg"]},
+              {"id": 2, "t": "TABLE", "x": "隐藏", "r": [{"s": 0, "e": 2, "u": true}], "tb": [["a", "b"]]},
+              {"id": 3, "t": "DIVIDER", "x": "隐藏", "r": [{"s": 0, "e": 2, "i": true}]},
+              {"id": 4, "t": "CODE", "x": "代码", "r": [{"s": 0, "e": 2, "b": true}]}
+            ]
+            """.trimIndent(),
+        )
+
+        assertEquals(4, decoded.size)
+        for (block in decoded.take(3)) {
+            assertEquals("", block.text)
+            assertTrue(block.ranges.isEmpty())
+        }
+        assertEquals(listOf("a.jpg"), decoded[0].images)
+        assertEquals(TableData(listOf(listOf("a", "b"))), decoded[1].table)
+        // Real text blocks keep their content, while code blocks still drop inline styles.
+        assertEquals("代码", decoded[3].text)
+        assertTrue(decoded[3].ranges.isEmpty())
+    }
+
+    @Test
     fun `malformed ranges are dropped and clipped while inverted ones vanish`() {
         val decoded = BlockCodec.decode(
             """

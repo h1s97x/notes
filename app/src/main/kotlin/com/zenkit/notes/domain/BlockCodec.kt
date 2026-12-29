@@ -24,7 +24,9 @@ object BlockCodec {
                     Blocks.allocateId(usedIds)
                 }
             }
-            val text = obj.str("x")
+            // Non-text blocks never render text or inline styles; drop stray fields from
+            // imported data so a later type conversion cannot reveal hidden content.
+            val text = if (type.isText) obj.str("x") else ""
             val ranges = obj.list("r").mapNotNull { rawRange ->
                 val rm = rawRange as? Map<*, *> ?: return@mapNotNull null
                 @Suppress("UNCHECKED_CAST")
@@ -48,7 +50,7 @@ object BlockCodec {
                 id = id,
                 type = type,
                 text = text,
-                ranges = if (type == BlockType.CODE) emptyList() else InlineFormat.sanitize(text, ranges),
+                ranges = if (!type.isText || type == BlockType.CODE) emptyList() else InlineFormat.sanitize(text, ranges),
                 checked = obj.bool("ck") && type == BlockType.TODO,
                 images = if (type == BlockType.IMAGE) {
                     obj.list("im").mapNotNull { (it as? String)?.takeIf(String::isNotBlank) }

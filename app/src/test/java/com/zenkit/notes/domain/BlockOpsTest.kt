@@ -567,6 +567,36 @@ class BlockOpsTest {
     }
 
     @Test
+    fun `converting non text blocks back to text drops hidden text and ranges`() {
+        val style = listOf(InlineRange(0, 2, bold = true))
+        val hidden = listOf(
+            Block(id = 1, type = BlockType.DIVIDER, text = "隐藏", ranges = style),
+            Block(id = 2, type = BlockType.IMAGE, text = "隐藏", ranges = style, images = listOf("a.jpg")),
+            Block(id = 3, type = BlockType.TABLE, text = "隐藏", ranges = style, table = TableData(listOf(listOf("a")))),
+        )
+
+        for (source in hidden) {
+            for (target in listOf(BlockType.PARAGRAPH, BlockType.HEADING1, BlockType.CODE, BlockType.TODO)) {
+                val converted = BlockOps.convert(listOf(source), source.id, target).single()
+                assertEquals(target, converted.type)
+                assertEquals("", converted.text)
+                assertTrue(converted.ranges.isEmpty())
+                assertTrue(converted.images.isEmpty())
+                assertNull(converted.table)
+            }
+        }
+
+        // Converting a malformed block to its own type keeps its payload but still hides stray text.
+        val image = BlockOps.convert(listOf(hidden[1]), 2, BlockType.IMAGE).single()
+        assertEquals(listOf("a.jpg"), image.images)
+        assertEquals("", image.text)
+        val table = BlockOps.convert(listOf(hidden[2]), 3, BlockType.TABLE).single()
+        assertEquals(TableData(listOf(listOf("a"))), table.table)
+        assertEquals("", table.text)
+        assertTrue(table.ranges.isEmpty())
+    }
+
+    @Test
     fun `converting to table keeps an existing table and clears stale images`() {
         val existing = TableData(listOf(listOf("a", "b")))
         val blocks = listOf(

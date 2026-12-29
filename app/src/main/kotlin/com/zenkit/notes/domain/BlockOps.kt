@@ -120,45 +120,50 @@ object BlockOps {
     fun convert(blocks: List<Block>, blockId: Long, type: BlockType): List<Block> =
         blocks.map { block ->
             if (block.id != blockId) block
-            else when (type) {
-                BlockType.TABLE -> block.copy(
-                    type = type,
-                    text = "",
-                    ranges = emptyList(),
-                    images = emptyList(),
-                    table = if (block.type == BlockType.TABLE && block.table != null) block.table
-                    else TableData(listOf(listOf("", ""), listOf("", ""))),
-                    checked = false,
-                )
-                BlockType.IMAGE -> block.copy(
-                    type = type,
-                    images = if (block.type == BlockType.IMAGE) block.images else emptyList(),
-                    text = "",
-                    ranges = emptyList(),
-                    table = null,
-                    checked = false,
-                )
-                BlockType.CODE -> block.copy(
-                    type = type,
-                    images = emptyList(),
-                    table = null,
-                    ranges = emptyList(),
-                    checked = false,
-                )
-                BlockType.DIVIDER -> block.copy(
-                    type = type,
-                    text = "",
-                    ranges = emptyList(),
-                    images = emptyList(),
-                    table = null,
-                    checked = false,
-                )
-                else -> block.copy(
-                    type = type,
-                    images = emptyList(),
-                    table = null,
-                    checked = if (type == BlockType.TODO && block.type == BlockType.TODO) block.checked else false,
-                )
+            else {
+                // Non-text blocks (divider / image / table) can carry stray text and ranges from
+                // malformed data; never let a conversion to a text type reveal them.
+                val source = if (block.type.isText) block else block.copy(text = "", ranges = emptyList())
+                when (type) {
+                    BlockType.TABLE -> source.copy(
+                        type = type,
+                        text = "",
+                        ranges = emptyList(),
+                        images = emptyList(),
+                        table = if (source.type == BlockType.TABLE && source.table != null) source.table
+                        else TableData(listOf(listOf("", ""), listOf("", ""))),
+                        checked = false,
+                    )
+                    BlockType.IMAGE -> source.copy(
+                        type = type,
+                        images = if (source.type == BlockType.IMAGE) source.images else emptyList(),
+                        text = "",
+                        ranges = emptyList(),
+                        table = null,
+                        checked = false,
+                    )
+                    BlockType.CODE -> source.copy(
+                        type = type,
+                        images = emptyList(),
+                        table = null,
+                        ranges = emptyList(),
+                        checked = false,
+                    )
+                    BlockType.DIVIDER -> source.copy(
+                        type = type,
+                        text = "",
+                        ranges = emptyList(),
+                        images = emptyList(),
+                        table = null,
+                        checked = false,
+                    )
+                    else -> source.copy(
+                        type = type,
+                        images = emptyList(),
+                        table = null,
+                        checked = if (type == BlockType.TODO && source.type == BlockType.TODO) source.checked else false,
+                    )
+                }
             }
         }
 

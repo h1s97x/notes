@@ -156,7 +156,9 @@ object InlineFormat {
         pos > oldEnd -> pos + delta
         pos == prefix && pos == oldEnd -> pos // pure insertion point: ranges touching it stay outside
         pos == prefix -> pos
-        pos == oldEnd -> if (isEnd) pos + delta else pos
+        // Both range edges sitting at the end of a changed span move to the span's new end.
+        // Mapping a start to the old coordinate would collapse ranges right after a deletion.
+        pos == oldEnd -> prefix + insertLen
         else -> if (isEnd) prefix + insertLen else prefix
     }
 

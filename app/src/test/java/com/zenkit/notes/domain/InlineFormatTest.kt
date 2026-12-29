@@ -151,6 +151,30 @@ class InlineFormatTest {
     }
 
     @Test
+    fun `deleting or replacing text right before a styled range shifts it intact`() {
+        // Deleting a leading character shifts the bold run instead of collapsing its start.
+        assertEquals(
+            listOf(InlineRange(0, 4, bold = true)),
+            InlineFormat.adjustForEdit("xabcd", "abcd", listOf(InlineRange(1, 5, bold = true))),
+        )
+        // Deleting a span strictly before the range keeps the whole styled text.
+        assertEquals(
+            listOf(InlineRange(1, 3, italic = true)),
+            InlineFormat.adjustForEdit("abcdef", "adef", listOf(InlineRange(3, 5, italic = true))),
+        )
+        // Replacing text right before the range moves it behind the inserted replacement.
+        assertEquals(
+            listOf(InlineRange(3, 5, underline = true)),
+            InlineFormat.adjustForEdit("xab", "YYYab", listOf(InlineRange(1, 3, underline = true))),
+        )
+        // A range ending at the replaced span still covers its own characters only.
+        assertEquals(
+            listOf(InlineRange(0, 2, bold = true)),
+            InlineFormat.adjustForEdit("abx", "abYYY", listOf(InlineRange(0, 2, bold = true))),
+        )
+    }
+
+    @Test
     fun `sanitize merges adjacent identical styles and resolves overlaps deterministically`() {
         val merged = InlineFormat.sanitize(
             "abcd",

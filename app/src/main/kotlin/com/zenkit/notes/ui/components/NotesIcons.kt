@@ -51,6 +51,7 @@ enum class AppIconKind {
     Outdent,
     MoveUp,
     MoveDown,
+    Archive,
 }
 
 @Composable
@@ -427,6 +428,24 @@ fun AppIcon(
                     }
                 }
                 drawPath(head, tint, style = lineStyle)
+            }
+
+            AppIconKind.Archive -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = pt(3.5f, 4.5f),
+                    size = Size(17f * scale, 4.5f * scale),
+                    cornerRadius = CornerRadius(1.5f * scale, 1.5f * scale),
+                    style = lineStyle,
+                )
+                val box = Path().apply {
+                    moveTo(5f * scale, 9f * scale)
+                    lineTo(5f * scale, 19.5f * scale)
+                    lineTo(19f * scale, 19.5f * scale)
+                    lineTo(19f * scale, 9f * scale)
+                }
+                drawPath(box, tint, style = lineStyle)
+                drawLine(tint, pt(10f, 13f), pt(14f, 13f), stroke, StrokeCap.Round)
             }
         }
     }

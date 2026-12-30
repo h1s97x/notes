@@ -119,7 +119,9 @@ fun HomeScreen(
     onNewNote: () -> Unit,
     onTogglePin: (Note) -> Unit,
     onMoveToTrash: (Note) -> Unit,
+    onArchiveNote: (Note) -> Unit,
     onOpenTrash: () -> Unit,
+    onOpenArchive: () -> Unit,
     onOpenSettings: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -176,6 +178,15 @@ fun HomeScreen(
                         onClick = {
                             showMenu = false
                             onOpenTrash()
+                        },
+                    )
+                    PopupMenuItem(
+                        text = stringResource(R.string.menu_archive) + if (state.archiveCount > 0) " (${state.archiveCount})" else "",
+                        icon = AppIconKind.Archive,
+                        tint = palette.text,
+                        onClick = {
+                            showMenu = false
+                            onOpenArchive()
                         },
                     )
                     PopupMenuItem(
@@ -319,6 +330,7 @@ fun HomeScreen(
                                 onMoveToLibrary = { movingNoteId = note.id },
                                 onRemoveFromLibrary = { onMoveNoteToLibrary(note, null) },
                                 onMoveToTrash = { pendingDeleteId = note.id },
+                                onArchive = { onArchiveNote(note) },
                             )
                         } else {
                             ListNoteCard(
@@ -333,6 +345,7 @@ fun HomeScreen(
                                 onMoveToLibrary = { movingNoteId = note.id },
                                 onRemoveFromLibrary = { onMoveNoteToLibrary(note, null) },
                                 onMoveToTrash = { pendingDeleteId = note.id },
+                                onArchive = { onArchiveNote(note) },
                             )
                         }
                     }
@@ -960,6 +973,7 @@ private fun NoteCardMenu(
     onTogglePin: () -> Unit,
     onMoveToLibrary: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
+    onArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1019,6 +1033,15 @@ private fun NoteCardMenu(
                             },
                         )
                     }
+                    PopupMenuItem(
+                        text = stringResource(R.string.note_archive),
+                        icon = AppIconKind.Archive,
+                        tint = palette.text,
+                        onClick = {
+                            onDismiss()
+                            onArchive()
+                        },
+                    )
                     PopupMenuItem(
                         text = stringResource(R.string.note_move_trash),
                         icon = AppIconKind.Trash,
@@ -1082,6 +1105,7 @@ private fun ListNoteCard(
     onTogglePin: () -> Unit,
     onMoveToLibrary: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
+    onArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
 ) {
     var menuOpen by remember(note.id) { mutableStateOf(false) }
@@ -1161,6 +1185,7 @@ private fun ListNoteCard(
                 onTogglePin = onTogglePin,
                 onMoveToLibrary = onMoveToLibrary,
                 onRemoveFromLibrary = onRemoveFromLibrary,
+                onArchive = onArchive,
                 onMoveToTrash = onMoveToTrash,
             )
         }
@@ -1181,6 +1206,7 @@ private fun GridNoteCard(
     onTogglePin: () -> Unit,
     onMoveToLibrary: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
+    onArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
 ) {
     var menuOpen by remember(note.id) { mutableStateOf(false) }
@@ -1227,6 +1253,7 @@ private fun GridNoteCard(
                         onTogglePin = onTogglePin,
                         onMoveToLibrary = onMoveToLibrary,
                         onRemoveFromLibrary = onRemoveFromLibrary,
+                        onArchive = onArchive,
                         onMoveToTrash = onMoveToTrash,
                     )
                 }

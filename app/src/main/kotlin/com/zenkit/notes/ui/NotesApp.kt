@@ -36,6 +36,8 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
     val homeState by viewModel.homeState.collectAsStateWithLifecycle()
     val trashState by viewModel.trashState.collectAsStateWithLifecycle()
     val trashLoadFailed by viewModel.trashLoadFailed.collectAsStateWithLifecycle()
+    val archiveState by viewModel.archiveState.collectAsStateWithLifecycle()
+    val archiveLoadFailed by viewModel.archiveLoadFailed.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -86,6 +88,8 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                 NotesEvent.NoteRestored -> context.getString(R.string.restored_snackbar)
                 NotesEvent.NotePurged -> context.getString(R.string.purged_snackbar)
                 NotesEvent.TrashEmptied -> context.getString(R.string.trash_emptied_snackbar)
+                NotesEvent.NoteArchived -> context.getString(R.string.archived_snackbar)
+                NotesEvent.NoteUnarchived -> context.getString(R.string.unarchived_snackbar)
                 is NotesEvent.Clipboard -> {
                     runCatching { clipboard.setText(AnnotatedString(event.text)) }
                     context.getString(R.string.clipboard_copied)
@@ -179,6 +183,15 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     onEmptyTrash = viewModel::emptyTrash,
                     onRetry = viewModel::retryHomeLoad,
                 )
+                AppScreen.ARCHIVE -> ArchiveScreen(
+                    notes = archiveState,
+                    loadFailed = archiveLoadFailed,
+                    snackbarHostState = snackbarHostState,
+                    onBack = viewModel::openHome,
+                    onUnarchive = viewModel::unarchiveNote,
+                    onMoveToTrash = viewModel::moveNoteToTrash,
+                    onRetry = viewModel::retryHomeLoad,
+                )
                 AppScreen.SETTINGS -> SettingsScreen(
                     settings = settings,
                     onBack = viewModel::openHome,
@@ -203,7 +216,9 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     onNewNote = viewModel::openNewNote,
                     onTogglePin = viewModel::toggleNotePinned,
                     onMoveToTrash = viewModel::moveNoteToTrash,
+                    onArchiveNote = viewModel::archiveNote,
                     onOpenTrash = viewModel::openTrash,
+                    onOpenArchive = viewModel::openArchive,
                     onOpenSettings = viewModel::openSettings,
                     onExportBackup = onExportBackup,
                     onImportBackup = onImportBackup,

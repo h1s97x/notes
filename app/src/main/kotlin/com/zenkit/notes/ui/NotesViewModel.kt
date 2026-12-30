@@ -62,7 +62,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-enum class AppScreen { HOME, TRASH, SETTINGS }
+enum class AppScreen { HOME, TRASH, ARCHIVE, SETTINGS }
 
 enum class HomeLayout { LIST, GRID }
 
@@ -82,6 +82,7 @@ data class HomeUiState(
     val libraries: List<Library> = emptyList(),
     val libraryCounts: Map<Long, Int> = emptyMap(),
     val trashCount: Int = 0,
+    val archiveCount: Int = 0,
     val query: String = "",
     val selectedTag: String? = null,
     val selectedLibraryId: Long? = null,
@@ -178,6 +179,8 @@ sealed interface NotesEvent {
     data object NoteRestored : NotesEvent
     data object NotePurged : NotesEvent
     data object TrashEmptied : NotesEvent
+    data object NoteArchived : NotesEvent
+    data object NoteUnarchived : NotesEvent
     data class Clipboard(val text: String) : NotesEvent
     data class PickImages(val blockId: Long) : NotesEvent
     data object ImageAddFailed : NotesEvent
@@ -266,6 +269,7 @@ class NotesViewModel(
 
     private val notesFlow = reloadable({ store.notes }, emptyList())
     private val trashFlow = reloadable({ store.trash }, emptyList())
+    private val archivedFlow = reloadable({ store.archived }, emptyList())
     private val librariesFlow = reloadable({ store.libraries }, emptyList())
 
     private val filteredFlow = combine(
@@ -300,14 +304,20 @@ class NotesViewModel(
         )
     }
 
+    /** Trash and archive counts share one slot so the home state keeps the five-way combine. */
+    private val sideCountsFlow = combine(trashFlow, archivedFlow) { trashLoaded, archivedLoaded ->
+        trashLoaded to archivedLoaded
+    }
+
     val homeState: StateFlow<HomeUiState> = combine(
         notesFlow,
-        trashFlow,
+        sideCountsFlow,
         librariesFlow,
         filteredFlow,
         inputQuery,
-    ) { notesLoaded, trashLoaded, librariesLoaded, filtered, queryText ->
+    ) { notesLoaded, side, librariesLoaded, filtered, queryText ->
         val notes = notesLoaded.value
+        val (trashLoaded, archivedLoaded) = side
         HomeUiState(
             notes = notes,
             visibleNotes = filtered.page.notes,
@@ -318,6 +328,7 @@ class NotesViewModel(
             libraries = librariesLoaded.value,
             libraryCounts = notes.mapNotNull { it.libraryId }.groupingBy { it }.eachCount(),
             trashCount = trashLoaded.value.size,
+            archiveCount = archivedLoaded.value.size,
             query = queryText,
             selectedTag = filtered.effectiveTag,
             selectedLibraryId = filtered.effectiveLibraryId,
@@ -343,6 +354,24 @@ class NotesViewModel(
 
     /** True when the trash list could not be read; the trash screen then offers a retry. */
     val trashLoadFailed: StateFlow<Boolean> = trashFlow
+        .map { it.failed }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = false,
+        )
+
+    val archiveState: StateFlow<List<Note>> = archivedFlow
+        .map { it.value }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    /** True when the archive list could not be read; the archive screen then offers a retry. */
+    val archiveLoadFailed: StateFlow<Boolean> = archivedFlow
         .map { it.failed }
         .distinctUntilChanged()
         .stateIn(
@@ -406,6 +435,10 @@ class NotesViewModel(
 
     fun openTrash() {
         _screen.value = AppScreen.TRASH
+    }
+
+    fun openArchive() {
+        _screen.value = AppScreen.ARCHIVE
     }
 
     fun openSettings() {
@@ -489,7 +522,7 @@ class NotesViewModel(
         layout.value = if (layout.value == HomeLayout.LIST) HomeLayout.GRID else HomeLayout.LIST
     }
 
-    /** Re-subscribes the home and trash storage flows after a read failure. */
+    /** Re-subscribes the home, trash and archive storage flows after a read failure. */
     fun retryHomeLoad() {
         resetPaging()
         homeReload.value += 1
@@ -543,6 +576,32 @@ class NotesViewModel(
             persistMutex.withLock {
                 if (runCatching { store.restore(note.id) }.isSuccess) {
                     _events.tryEmit(NotesEvent.NoteRestored)
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                }
+            }
+        }
+    }
+
+    /** Hides a note from the home list; it stays restorable from the archive screen. */
+    fun archiveNote(note: Note) {
+        viewModelScope.launch {
+            persistMutex.withLock {
+                if (runCatching { store.archive(note.id, clock()) }.isSuccess) {
+                    _events.tryEmit(NotesEvent.NoteArchived)
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                }
+            }
+        }
+    }
+
+    /** Brings an archived note back to the home list. */
+    fun unarchiveNote(note: Note) {
+        viewModelScope.launch {
+            persistMutex.withLock {
+                if (runCatching { store.unarchive(note.id) }.isSuccess) {
+                    _events.tryEmit(NotesEvent.NoteUnarchived)
                 } else {
                     _events.tryEmit(NotesEvent.ActionFailed)
                 }
@@ -1807,6 +1866,7 @@ class NotesViewModel(
 
     private suspend fun saveSnapshot(snapshot: EditorUiState): Note {
         val now = clock()
+        val previousNote = snapshot.noteId?.let { id -> runCatching { store.findById(id) }.getOrNull() }
         val note = Note(
             id = snapshot.noteId ?: 0L,
             title = NoteDraftPolicy.titleForSave(snapshot.title),
@@ -1816,12 +1876,11 @@ class NotesViewModel(
             libraryId = snapshot.libraryId,
             createdAt = snapshot.createdAt ?: now,
             updatedAt = now,
+            // Saving an archived note must not silently bring it back to the home list.
+            archivedAt = previousNote?.archivedAt,
         )
         val trackedImages = sessionImages.toSet()
-        val previousImages = snapshot.noteId
-            ?.let { id -> runCatching { store.findById(id) }.getOrNull() }
-            ?.let { BlockOps.referencedImages(it.blocks) }
-            .orEmpty() + trackedImages
+        val previousImages = previousNote?.let { BlockOps.referencedImages(it.blocks) }.orEmpty() + trackedImages
         val saved = store.save(note)
         val removedImages = previousImages - BlockOps.referencedImages(note.blocks)
         if (removedImages.isNotEmpty()) {

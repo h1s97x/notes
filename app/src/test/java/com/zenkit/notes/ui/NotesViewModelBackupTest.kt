@@ -121,9 +121,7 @@ class NotesViewModelBackupTest : NotesViewModelTestSupport() {
     @Test
     fun versionOneBackupsWithoutImagesStillImport() = runTest(dispatcher) {
         val exporter = recorder()
-        exporter.nextRead =
-            "{\"app\":\"zenkit-notes\",\"version\":1,\"libraries\":[{\"id\":1,\"name\":\"工作\"}]," +
-                "\"notes\":[{\"title\":\"旧机备份\",\"blocks\":\"[]\"}]}"
+        exporter.nextRead = "{\"app\":\"zenkit-notes\",\"version\":1,\"libraries\":[{\"id\":1,\"name\":\"工作\"}],\"notes\":[{\"title\":\"旧机备份\",\"blocks\":\"[]\"}]}"
         store.importSummary = ImportSummary(importedNotes = 1, importedLibraries = 1, skipped = 0)
         val vm = createVm(exportRenderer = exporter)
         val events = collectEvents(vm)

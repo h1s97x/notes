@@ -46,7 +46,7 @@ data class ExportResult(val truncated: Boolean = false)
  * TXT/Markdown/HTML via domain serializers, PDF via android.graphics.pdf.PdfDocument with
  * StaticLayout based pagination, and a tall PNG bitmap for long image export.
  */
-class ExportRenderer(context: Context, private val imageStore: ImageStore) {
+open class ExportRenderer(context: Context, private val imageStore: ImageStore) {
     private val resolver: ContentResolver = context.applicationContext.contentResolver
 
     suspend fun exportNote(note: Note, format: ExportFormat, target: Uri): ExportResult = withContext(Dispatchers.IO) {
@@ -68,11 +68,11 @@ class ExportRenderer(context: Context, private val imageStore: ImageStore) {
         }
     }
 
-    suspend fun writeBackup(json: String, target: Uri) = withContext(Dispatchers.IO) {
+    open suspend fun writeBackup(json: String, target: Uri) = withContext(Dispatchers.IO) {
         writeText(target, json)
     }
 
-    suspend fun readBackup(uri: Uri): String? = withContext(Dispatchers.IO) {
+    open suspend fun readBackup(uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {
             resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
                 val builder = StringBuilder()
@@ -705,6 +705,8 @@ class ExportRenderer(context: Context, private val imageStore: ImageStore) {
         const val IMAGE_WIDTH = 1080
         const val IMAGE_MARGIN = 56
         const val IMAGE_MAX_HEIGHT = 12000
-        const val MAX_BACKUP_CHARS = 16_000_000
+        // 16M chars of plain notes plus up to BackupCodec.MAX_TOTAL_IMAGE_BYTES of base64 image
+        // data (36 MiB raw -> 48M chars); larger files are rejected instead of exhausting memory.
+        const val MAX_BACKUP_CHARS = 64_000_000
     }
 }

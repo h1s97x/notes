@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import com.zenkit.notes.domain.BackupCodec
 import java.io.File
 import java.util.UUID
 
@@ -55,6 +56,46 @@ class ImageStore(context: Context) {
     fun delete(name: String) {
         if (name.isBlank()) return
         runCatching { file(name).delete() }
+    }
+
+    /** Reads a stored image for backup embedding; null when missing, unsafe, empty or too large. */
+    fun readBytes(name: String, maxBytes: Int = BackupCodec.MAX_IMAGE_BYTES): ByteArray? {
+        if (!BackupCodec.isSafeImageName(name)) return null
+        if (maxBytes <= 0) return null
+        val target = file(name)
+        if (!target.isFile) return null
+        return try {
+            val length = target.length()
+            if (length <= 0L || length > maxBytes) return null
+            val bytes = target.readBytes()
+            if (bytes.isEmpty() || bytes.size > maxBytes) null else bytes
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Restores an image embedded in a backup; writes through a temporary part file. */
+    fun writeBytes(name: String, bytes: ByteArray, maxBytes: Int = BackupCodec.MAX_IMAGE_BYTES): Boolean {
+        if (!BackupCodec.isSafeImageName(name)) return false
+        if (bytes.isEmpty() || bytes.size > maxBytes) return false
+        var temp: File? = null
+        return try {
+            val target = file(name)
+            val part = File(target.parentFile, "${target.name}.part")
+            temp = part
+            part.outputStream().use { output -> output.write(bytes) }
+            if (!part.renameTo(target)) {
+                target.delete()
+                if (!part.renameTo(target)) {
+                    part.delete()
+                    return false
+                }
+            }
+            true
+        } catch (_: Exception) {
+            runCatching { temp?.delete() }
+            false
+        }
     }
 
     fun loadBitmap(name: String, maxSide: Int = 1400): Bitmap? {

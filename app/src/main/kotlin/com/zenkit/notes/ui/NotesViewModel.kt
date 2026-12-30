@@ -777,7 +777,8 @@ class NotesViewModel(
             val count = runCatching {
                 val notes = store.allNotes()
                 val libraries = store.allLibraries()
-                val json = BackupCodec.encode(libraries, notes, clock())
+                val images = withContext(Dispatchers.IO) { collectBackupImages(notes) }
+                val json = BackupCodec.encode(libraries, notes, clock(), images)
                 exporter.writeBackup(json, uri)
                 notes.size
             }.getOrNull()
@@ -790,6 +791,29 @@ class NotesViewModel(
         }
     }
 
+    /** Reads every image referenced by [notes] that fits into the per-backup size budget. */
+    private fun collectBackupImages(notes: List<Note>): Map<String, ByteArray> {
+        val names = notes.flatMap { BlockOps.referencedImages(it.blocks) }.distinct()
+        val images = LinkedHashMap<String, ByteArray>()
+        var totalBytes = 0L
+        for (name in names) {
+            val bytes = runCatching { imageStore.readBytes(name) }.getOrNull() ?: continue
+            if (totalBytes + bytes.size > BackupCodec.MAX_TOTAL_IMAGE_BYTES) continue
+            images[name] = bytes
+            totalBytes += bytes.size
+        }
+        return images
+    }
+
+    /** Writes images carried by a backup without overwriting files already on this device. */
+    private fun restoreBackupImages(images: Map<String, ByteArray>) {
+        for ((name, bytes) in images) {
+            runCatching {
+                if (!imageStore.exists(name)) imageStore.writeBytes(name, bytes)
+            }
+        }
+    }
+
     fun importBackup(uri: Uri) {
         if (_exporting.value) return
         viewModelScope.launch {
@@ -797,7 +821,9 @@ class NotesViewModel(
             val summary = runCatching {
                 val raw = exporter.readBackup(uri) ?: return@runCatching null
                 val payload = BackupCodec.decode(raw) ?: return@runCatching null
-                persistMutex.withLock { store.importBackup(payload) }
+                val imported = persistMutex.withLock { store.importBackup(payload) }
+                withContext(Dispatchers.IO) { restoreBackupImages(payload.images) }
+                imported
             }.getOrNull()
             _exporting.value = false
             if (summary == null) {

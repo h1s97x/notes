@@ -203,7 +203,7 @@ class BackupCodecTest {
         )
         val encoded = BackupCodec.encode(emptyList(), listOf(note), exportedAt = 1234L)
         assertTrue(encoded.contains("\"app\":\"zenkit-notes\""))
-        assertTrue(encoded.contains("\"version\":1"))
+        assertTrue(encoded.contains("\"version\":2"))
         assertTrue(encoded.contains("\"exportedAt\":1234"))
 
         val decoded = BackupCodec.decode(encoded)!!
@@ -214,5 +214,99 @@ class BackupCodecTest {
         assertTrue(decoded.libraries.isEmpty())
         assertEquals(10L, restored.createdAt)
         assertEquals(20L, restored.updatedAt)
+        assertTrue(decoded.images.isEmpty())
+    }
+
+    @Test
+    fun `embedded images round trip and unsafe or oversized entries are skipped`() {
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3)
+        val jpg = ByteArray(16) { it.toByte() }
+        val encoded = BackupCodec.encode(
+            libraries = emptyList(),
+            notes = emptyList(),
+            exportedAt = 1L,
+            images = linkedMapOf(
+                "img_a.png" to png,
+                "img_b.jpg" to jpg,
+                "../evil.png" to byteArrayOf(1),
+                "sub/dir.png" to byteArrayOf(1),
+                ".hidden" to byteArrayOf(1),
+                "中文.png" to byteArrayOf(1),
+                "a..png" to byteArrayOf(1),
+                "empty.png" to ByteArray(0),
+                "too-big.png" to ByteArray(BackupCodec.MAX_IMAGE_BYTES + 1),
+            ),
+        )
+
+        assertTrue(encoded.contains("\"version\":2"))
+        assertTrue(encoded.contains("\"images\":{"))
+        assertTrue(!encoded.contains("evil"))
+        val decoded = BackupCodec.decode(encoded)!!
+        assertEquals(setOf("img_a.png", "img_b.jpg"), decoded.images.keys)
+        assertTrue(png.contentEquals(decoded.images.getValue("img_a.png")))
+        assertTrue(jpg.contentEquals(decoded.images.getValue("img_b.jpg")))
+    }
+
+    @Test
+    fun `version 1 backups without images decode with an empty image map`() {
+        val payload = BackupCodec.decode(
+            "{\"app\":\"zenkit-notes\",\"version\":1,\"libraries\":[{\"id\":1,\"name\":\"工作\"}],\"notes\":[{\"title\":\"旧备份\",\"blocks\":\"[]\"}]}",
+        )!!
+        assertTrue(payload.images.isEmpty())
+        assertEquals("旧备份", payload.notes.single().title)
+        assertEquals("工作", payload.libraries.single().name)
+    }
+
+    @Test
+    fun `malformed image entries are skipped while valid images survive`() {
+        val good = java.util.Base64.getEncoder().encodeToString(byteArrayOf(9, 8, 7))
+        // Encoded as escaped JSON newlines so the parser yields a wrapped Base64 string.
+        val wrapped = good.chunked(2).joinToString("\\n")
+        val payload = BackupCodec.decode(
+            """
+            {
+              "notes": [],
+              "images": {
+                "../evil.png": "$good",
+                "ok.png": "$good",
+                "wrapped.png": "$wrapped",
+                "number.png": 5,
+                "bad.png": "!!!notbase64",
+                "empty.png": "",
+                "blank.png": "   ",
+                "null.png": null
+              }
+            }
+            """.trimIndent(),
+        )!!
+        assertEquals(setOf("ok.png", "wrapped.png"), payload.images.keys)
+        assertTrue(payload.images.getValue("ok.png").contentEquals(byteArrayOf(9, 8, 7)))
+        assertTrue(payload.images.getValue("wrapped.png").contentEquals(byteArrayOf(9, 8, 7)))
+    }
+
+    @Test
+    fun `non map images field is ignored and oversized base64 payloads are rejected`() {
+        assertTrue(BackupCodec.decode("{\"notes\":[],\"images\":[1,2]}")!!.images.isEmpty())
+        assertTrue(BackupCodec.decode("{\"notes\":[],\"images\":\"text\"}")!!.images.isEmpty())
+        assertTrue(BackupCodec.decode("{\"notes\":[],\"images\":null}")!!.images.isEmpty())
+
+        val tooLarge = "A".repeat(((BackupCodec.MAX_IMAGE_BYTES + 2) / 3) * 4 + 8)
+        val payload = BackupCodec.decode("{\"notes\":[],\"images\":{\"huge.png\":\"$tooLarge\"}}")!!
+        assertTrue(payload.images.isEmpty())
+    }
+
+    @Test
+    fun `safe image names only allow plain ascii file names`() {
+        assertTrue(BackupCodec.isSafeImageName("img_1234abcd_1700000000.jpg"))
+        assertTrue(BackupCodec.isSafeImageName("A.png"))
+        assertTrue(!BackupCodec.isSafeImageName(""))
+        assertTrue(!BackupCodec.isSafeImageName(".png"))
+        assertTrue(!BackupCodec.isSafeImageName("../a.png"))
+        assertTrue(!BackupCodec.isSafeImageName("dir\\a.png"))
+        assertTrue(!BackupCodec.isSafeImageName("a..b.png"))
+        assertTrue(!BackupCodec.isSafeImageName("a b.png"))
+        assertTrue(!BackupCodec.isSafeImageName("中文.png"))
+        assertTrue(!BackupCodec.isSafeImageName("a".repeat(129)))
+        assertTrue(BackupCodec.isSafeImageName("a".repeat(128)))
     }
 }

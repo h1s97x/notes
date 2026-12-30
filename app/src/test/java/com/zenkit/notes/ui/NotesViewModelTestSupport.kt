@@ -57,9 +57,12 @@ abstract class NotesViewModelTestSupport {
         filesDir.deleteRecursively()
     }
 
-    protected fun createVm(autoSave: Boolean = false): NotesViewModel {
+    protected fun createVm(
+        autoSave: Boolean = false,
+        exportRenderer: ExportRenderer = exporter,
+    ): NotesViewModel {
         settingsStore.setAutoSave(autoSave)
-        return NotesViewModel(store, settingsStore, imageStore, exporter) { now }
+        return NotesViewModel(store, settingsStore, imageStore, exportRenderer) { now }
     }
 
     protected fun TestScope.collectEvents(vm: NotesViewModel): MutableList<NotesEvent> {

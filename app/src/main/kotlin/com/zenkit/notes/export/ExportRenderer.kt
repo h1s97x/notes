@@ -23,6 +23,7 @@ import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import com.zenkit.notes.data.ImageStore
 import com.zenkit.notes.domain.Block
+import com.zenkit.notes.domain.BlockIndent
 import com.zenkit.notes.domain.BlockType
 import com.zenkit.notes.domain.ExportColors
 import com.zenkit.notes.domain.InlineFormat
@@ -384,8 +385,12 @@ open class ExportRenderer(context: Context, private val imageStore: ImageStore) 
         }
 
         var number = 1
+        var level = 0
         for (block in note.blocks) {
-            if (block.type != BlockType.NUMBERED) number = 1
+            val indentLevel = BlockIndent.normalize(block.type, block.indent)
+            if (block.type != BlockType.NUMBERED || indentLevel != level) number = 1
+            level = indentLevel
+            val offset = indentLevel * theme.body * 1.2f
             when (block.type) {
                 BlockType.HEADING1, BlockType.HEADING2, BlockType.HEADING3, BlockType.SUBTITLE -> {
                     if (block.text.isBlank()) continue
@@ -402,15 +407,15 @@ open class ExportRenderer(context: Context, private val imageStore: ImageStore) 
                         BlockType.TODO -> if (block.checked) "☑  " else "☐  "
                         else -> ""
                     }
-                    val layout = textLayout(block, theme.width, theme, prefix)
-                    addLayout(layout, 0f, theme.width, y)
+                    val layout = textLayout(block, theme.width - offset, theme, prefix)
+                    addLayout(layout, offset, theme.width - offset, y)
                     y += layout.height.toFloat()
                     gap(theme.body * 0.55f)
                 }
                 BlockType.NUMBERED -> {
                     if (block.text.isBlank()) continue
-                    val layout = textLayout(block, theme.width, theme, "${number++}.  ")
-                    addLayout(layout, 0f, theme.width, y)
+                    val layout = textLayout(block, theme.width - offset, theme, "${number++}.  ")
+                    addLayout(layout, offset, theme.width - offset, y)
                     y += layout.height.toFloat()
                     gap(theme.body * 0.4f)
                 }
@@ -705,6 +710,7 @@ open class ExportRenderer(context: Context, private val imageStore: ImageStore) 
         const val IMAGE_WIDTH = 1080
         const val IMAGE_MARGIN = 56
         const val IMAGE_MAX_HEIGHT = 12000
+
         // 16M chars of plain notes plus up to BackupCodec.MAX_TOTAL_IMAGE_BYTES of base64 image
         // data (36 MiB raw -> 48M chars); larger files are rejected instead of exhausting memory.
         const val MAX_BACKUP_CHARS = 64_000_000

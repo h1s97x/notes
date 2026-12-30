@@ -330,4 +330,33 @@ class NoteExportTest {
 
         assertEquals("————————\n正文\n", txt)
     }
+
+    @Test
+    fun `exports keep list indent and restart numbering per level`() {
+        val blocks = listOf(
+            Block(id = 1, type = BlockType.NUMBERED, text = "一级一"),
+            Block(id = 2, type = BlockType.NUMBERED, text = "二级一", indent = 1),
+            Block(id = 3, type = BlockType.NUMBERED, text = "二级二", indent = 1),
+            Block(id = 4, type = BlockType.NUMBERED, text = "一级二"),
+            Block(id = 5, type = BlockType.TODO, text = "子任务", indent = 2),
+            Block(id = 6, type = BlockType.BULLET, text = "子条目", indent = 1),
+        )
+
+        val txt = NoteExport.toTxt("", blocks)
+        assertTrue(txt.contains("1. 一级一\n\n  1. 二级一\n\n  2. 二级二\n\n1. 一级二"))
+        assertTrue(txt.contains("    ☐ 子任务"))
+        assertTrue(txt.contains("  • 子条目"))
+
+        val md = NoteExport.toMarkdown("", blocks)
+        assertTrue(md.contains("1. 一级一\n  1. 二级一\n  2. 二级二\n1. 一级二"))
+        assertTrue(md.contains("    - [ ] 子任务"))
+        assertTrue(md.contains("  - 子条目"))
+
+        val html = NoteExport.toHtml("", blocks)
+        assertTrue(html.contains("<ol start=\"1\" style=\"margin-left:20px\"><li>二级一</li></ol>"))
+        assertTrue(html.contains("<ol start=\"2\" style=\"margin-left:20px\"><li>二级二</li></ol>"))
+        assertTrue(html.contains("<ol start=\"1\"><li>一级二</li></ol>"))
+        assertTrue(html.contains("<div class=\"todo\" style=\"margin-left:40px\">☐ 子任务</div>"))
+        assertTrue(html.contains("<ul style=\"margin-left:20px\"><li>子条目</li></ul>"))
+    }
 }

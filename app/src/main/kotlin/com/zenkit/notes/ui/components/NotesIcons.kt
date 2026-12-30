@@ -47,6 +47,10 @@ enum class AppIconKind {
     Image,
     Export,
     Sort,
+    Indent,
+    Outdent,
+    MoveUp,
+    MoveDown,
 }
 
 @Composable
@@ -388,6 +392,41 @@ fun AppIcon(
                     lineTo(20f * scale, 16.5f * scale)
                 }
                 drawPath(hill, tint, style = lineStyle)
+            }
+
+            AppIconKind.Indent, AppIconKind.Outdent -> {
+                for (y in listOf(6f, 12f, 18f)) {
+                    drawLine(tint, pt(11f, y), pt(20f, y), stroke, StrokeCap.Round)
+                }
+                val arrow = Path().apply {
+                    if (kind == AppIconKind.Indent) {
+                        moveTo(4f * scale, 9.5f * scale)
+                        lineTo(7.5f * scale, 12f * scale)
+                        lineTo(4f * scale, 14.5f * scale)
+                    } else {
+                        moveTo(7.5f * scale, 9.5f * scale)
+                        lineTo(4f * scale, 12f * scale)
+                        lineTo(7.5f * scale, 14.5f * scale)
+                    }
+                }
+                drawPath(arrow, tint, style = lineStyle)
+            }
+
+            AppIconKind.MoveUp, AppIconKind.MoveDown -> {
+                val up = kind == AppIconKind.MoveUp
+                drawLine(tint, pt(12f, if (up) 19.5f else 4.5f), pt(12f, if (up) 5f else 19f), stroke, StrokeCap.Round)
+                val head = Path().apply {
+                    if (up) {
+                        moveTo(6.5f * scale, 10.5f * scale)
+                        lineTo(12f * scale, 5f * scale)
+                        lineTo(17.5f * scale, 10.5f * scale)
+                    } else {
+                        moveTo(6.5f * scale, 13.5f * scale)
+                        lineTo(12f * scale, 19f * scale)
+                        lineTo(17.5f * scale, 13.5f * scale)
+                    }
+                }
+                drawPath(head, tint, style = lineStyle)
             }
         }
     }

@@ -237,4 +237,42 @@ class BlockCodecTest {
             decoded.single().ranges,
         )
     }
+
+    @Test
+    fun `indent round trips for list items`() {
+        val blocks = listOf(
+            Block(id = 1, type = BlockType.TODO, text = "一级"),
+            Block(id = 2, type = BlockType.BULLET, text = "二级", indent = 2),
+            Block(id = 3, type = BlockType.NUMBERED, text = "三级", indent = BlockIndent.MAX),
+        )
+
+        val encoded = BlockCodec.encode(blocks)
+        assertTrue(encoded.contains("\"in\""))
+
+        assertEquals(listOf(0, 2, BlockIndent.MAX), BlockCodec.decode(encoded).map { it.indent })
+    }
+
+    @Test
+    fun `decode clamps indent and drops it for non list blocks`() {
+        val decoded = BlockCodec.decode(
+            """
+            [
+              {"id": 1, "t": "TODO", "x": "太深", "in": 9},
+              {"id": 2, "t": "PARAGRAPH", "x": "正文", "in": 2},
+              {"id": 3, "t": "BULLET", "x": "负数", "in": -4},
+              {"id": 4, "t": "TODO", "x": "旧数据"}
+            ]
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf(BlockIndent.MAX, 0, 0, 0), decoded.map { it.indent })
+    }
+
+    @Test
+    fun `encode omits the indent key for unindented blocks`() {
+        val encoded = BlockCodec.encode(listOf(Block(id = 1, type = BlockType.TODO, text = "任务")))
+
+        assertFalse(encoded.contains("\"in\""))
+        assertEquals(0, BlockCodec.decode(encoded).single().indent)
+    }
 }

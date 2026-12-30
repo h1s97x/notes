@@ -27,6 +27,16 @@ enum class BlockType {
         get() = this == TODO || this == BULLET || this == NUMBERED
 }
 
+/**
+ * Nesting level of list items (todo / bullet / numbered). 0 is the outermost level and [MAX] the
+ * deepest; blocks that are not list items never carry an indent.
+ */
+object BlockIndent {
+    const val MAX = 3
+
+    fun normalize(type: BlockType, indent: Int): Int = if (type.isList) indent.coerceIn(0, MAX) else 0
+}
+
 data class InlineRange(
     val start: Int,
     val end: Int,
@@ -90,6 +100,7 @@ data class Block(
     val checked: Boolean = false,
     val images: List<String> = emptyList(),
     val table: TableData? = null,
+    val indent: Int = 0,
 ) {
     val isBlank: Boolean
         get() = when (type) {

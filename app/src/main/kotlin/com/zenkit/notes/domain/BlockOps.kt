@@ -55,6 +55,7 @@ object BlockOps {
             text = head,
             ranges = InlineFormat.adjustForEdit(original.text, head, original.ranges)
                 .mapNotNull { r -> if (r.start >= head.length) null else r.copy(end = minOf(r.end, head.length)) },
+            indent = BlockIndent.normalize(original.type, original.indent),
         )
         val nextType = when (original.type) {
             BlockType.TODO -> BlockType.TODO
@@ -68,7 +69,8 @@ object BlockOps {
         val created = tail.map { line ->
             val id = Blocks.allocateId(usedIds, nextId)
             nextId = if (id == Long.MAX_VALUE) 1L else id + 1L
-            Block(id = id, type = nextType, text = line)
+            // List items created by a newline continue at the same nesting level.
+            Block(id = id, type = nextType, text = line, indent = BlockIndent.normalize(nextType, original.indent))
         }
         val newBlocks = blocks.toMutableList()
         newBlocks.removeAt(index)
@@ -124,6 +126,8 @@ object BlockOps {
                 // Non-text blocks (divider / image / table) can carry stray text and ranges from
                 // malformed data; never let a conversion to a text type reveal them.
                 val source = if (block.type.isText) block else block.copy(text = "", ranges = emptyList())
+                // Only list items keep a nesting level; converting to another type resets it.
+                val indent = BlockIndent.normalize(type, source.indent)
                 when (type) {
                     BlockType.TABLE -> source.copy(
                         type = type,
@@ -133,6 +137,7 @@ object BlockOps {
                         table = if (source.type == BlockType.TABLE && source.table != null) source.table
                         else TableData(listOf(listOf("", ""), listOf("", ""))),
                         checked = false,
+                        indent = indent,
                     )
                     BlockType.IMAGE -> source.copy(
                         type = type,
@@ -141,6 +146,7 @@ object BlockOps {
                         ranges = emptyList(),
                         table = null,
                         checked = false,
+                        indent = indent,
                     )
                     BlockType.CODE -> source.copy(
                         type = type,
@@ -148,6 +154,7 @@ object BlockOps {
                         table = null,
                         ranges = emptyList(),
                         checked = false,
+                        indent = indent,
                     )
                     BlockType.DIVIDER -> source.copy(
                         type = type,
@@ -156,12 +163,14 @@ object BlockOps {
                         images = emptyList(),
                         table = null,
                         checked = false,
+                        indent = indent,
                     )
                     else -> source.copy(
                         type = type,
                         images = emptyList(),
                         table = null,
                         checked = if (type == BlockType.TODO && source.type == BlockType.TODO) source.checked else false,
+                        indent = indent,
                     )
                 }
             }
@@ -189,6 +198,54 @@ object BlockOps {
         return result
     }
 
+    /** Indents one list item by one level; non-list blocks and the deepest level stay unchanged. */
+    fun indent(blocks: List<Block>, blockId: Long): List<Block> = shiftIndent(blocks, setOf(blockId), 1)
+
+    /** Outdents one list item by one level; non-list blocks and the outermost level stay unchanged. */
+    fun outdent(blocks: List<Block>, blockId: Long): List<Block> = shiftIndent(blocks, setOf(blockId), -1)
+
+    /**
+     * Indents ([delta] > 0) or outdents ([delta] < 0) every selected list item at once, clamped to
+     * the supported levels. Blocks that are not list items never gain an indent.
+     */
+    fun shiftIndent(blocks: List<Block>, ids: Set<Long>, delta: Int): List<Block> {
+        if (delta == 0 || ids.isEmpty()) return blocks
+        return blocks.map { block ->
+            if (block.id !in ids || !block.type.isList) block
+            else block.copy(indent = BlockIndent.normalize(block.type, block.indent + delta))
+        }
+    }
+
+    /**
+     * Moves the selected blocks one step up ([delta] < 0) or down ([delta] > 0), treating them as
+     * one group: the group only crosses blocks that are not selected, so its internal order and
+     * every unselected block stay untouched. At the list edges the group stops.
+     */
+    fun moveBlocksBy(blocks: List<Block>, ids: Set<Long>, delta: Int): List<Block> {
+        if (delta == 0 || ids.isEmpty() || blocks.size < 2) return blocks
+        val result = blocks.toMutableList()
+        if (delta < 0) {
+            var index = 1
+            while (index < result.size) {
+                if (result[index].id in ids && result[index - 1].id !in ids) {
+                    val item = result.removeAt(index)
+                    result.add(index - 1, item)
+                }
+                index++
+            }
+        } else {
+            var index = result.size - 2
+            while (index >= 0) {
+                if (result[index].id in ids && result[index + 1].id !in ids) {
+                    val item = result.removeAt(index)
+                    result.add(index + 1, item)
+                }
+                index--
+            }
+        }
+        return result
+    }
+
     fun toggleChecked(blocks: List<Block>, blockId: Long): List<Block> =
         blocks.map { if (it.id == blockId && it.type == BlockType.TODO) it.copy(checked = !it.checked) else it }
 
@@ -198,8 +255,16 @@ object BlockOps {
     fun toggleTodoForSelection(blocks: List<Block>, ids: Set<Long>): List<Block> = blocks.map { block ->
         if (block.id !in ids) block
         else when {
-            block.type == BlockType.TODO -> block.copy(type = BlockType.PARAGRAPH, checked = false)
-            block.type.isText -> block.copy(type = BlockType.TODO, checked = false)
+            block.type == BlockType.TODO -> block.copy(
+                type = BlockType.PARAGRAPH,
+                checked = false,
+                indent = BlockIndent.normalize(BlockType.PARAGRAPH, block.indent),
+            )
+            block.type.isText -> block.copy(
+                type = BlockType.TODO,
+                checked = false,
+                indent = BlockIndent.normalize(BlockType.TODO, block.indent),
+            )
             else -> block
         }
     }
@@ -213,6 +278,7 @@ object BlockOps {
                 ranges = emptyList(),
                 table = null,
                 checked = false,
+                indent = 0,
             )
             else block
         }
@@ -268,6 +334,7 @@ object BlockOps {
             checked = false,
             images = emptyList(),
             table = null,
+            indent = 0,
         )
     }
 
@@ -278,12 +345,17 @@ object BlockOps {
                 !(block.type == BlockType.TABLE && (block.table == null || block.table.rowCount == 0))
         }
         var number = 1
+        var level = 0
         return ordered.joinToString("\n") { block ->
-            if (block.type != BlockType.NUMBERED) number = 1
+            val indent = BlockIndent.normalize(block.type, block.indent)
+            // Numbering restarts whenever a numbered run ends or the nesting level changes.
+            if (block.type != BlockType.NUMBERED || indent != level) number = 1
+            level = indent
+            val pad = "  ".repeat(indent)
             when (block.type) {
-                BlockType.TODO -> (if (block.checked) "[x] " else "[ ] ") + block.text
-                BlockType.BULLET -> "• " + block.text
-                BlockType.NUMBERED -> "${number++}. " + block.text
+                BlockType.TODO -> pad + (if (block.checked) "[x] " else "[ ] ") + block.text
+                BlockType.BULLET -> pad + "• " + block.text
+                BlockType.NUMBERED -> pad + "${number++}. " + block.text
                 BlockType.QUOTE -> "> " + block.text
                 BlockType.DIVIDER -> "———"
                 BlockType.IMAGE -> "[图片]"

@@ -717,4 +717,88 @@ class BlockOpsTest {
         assertEquals(blocks, BlockOps.removeBlocks(blocks, emptySet()))
         assertEquals(listOf(3L), BlockOps.removeBlocks(blocks, setOf(1L, 2L)).map { it.id })
     }
+
+    @Test
+    fun `indent and outdent only move list items inside supported levels`() {
+        val blocks = listOf(
+            p(1, "一级", BlockType.TODO),
+            p(2, "正文"),
+            p(3, "最深", BlockType.BULLET).copy(indent = BlockIndent.MAX),
+        )
+
+        assertEquals(1, BlockOps.indent(blocks, 1)[0].indent)
+        assertEquals(0, BlockOps.indent(blocks, 2)[1].indent)
+        assertEquals(BlockIndent.MAX, BlockOps.indent(blocks, 3)[2].indent)
+        assertEquals(0, BlockOps.outdent(blocks, 1)[0].indent)
+        assertEquals(BlockIndent.MAX - 1, BlockOps.outdent(blocks, 3)[2].indent)
+        assertEquals(blocks, BlockOps.outdent(blocks, 2))
+        assertEquals(blocks, BlockOps.indent(blocks, 99))
+    }
+
+    @Test
+    fun `shift indent applies to every selected list item at once`() {
+        val blocks = listOf(
+            p(1, "一", BlockType.TODO),
+            p(2, "二", BlockType.BULLET).copy(indent = 2),
+            p(3, "三"),
+            p(4, "四", BlockType.NUMBERED),
+        )
+
+        val indented = BlockOps.shiftIndent(blocks, setOf(1L, 2L, 3L, 4L), 1)
+        assertEquals(listOf(1, BlockIndent.MAX, 0, 1), indented.map { it.indent })
+        assertEquals(listOf(0, 1, 0, 0), BlockOps.shiftIndent(blocks, setOf(1L, 2L, 3L, 4L), -1).map { it.indent })
+        assertEquals(blocks, BlockOps.shiftIndent(blocks, emptySet(), 1))
+        assertEquals(blocks, BlockOps.shiftIndent(blocks, setOf(1L), 0))
+    }
+
+    @Test
+    fun `move blocks by shifts a selection past one unselected block`() {
+        val blocks = listOf(p(1, "一"), p(2, "二"), p(3, "三"), p(4, "四"), p(5, "五"))
+
+        assertEquals(listOf(2L, 1L, 3L, 4L, 5L), BlockOps.moveBlocksBy(blocks, setOf(2L), -1).map { it.id })
+        assertEquals(listOf(2L, 3L, 1L, 4L, 5L), BlockOps.moveBlocksBy(blocks, setOf(2L, 3L), -1).map { it.id })
+        assertEquals(listOf(1L, 2L, 4L, 3L, 5L), BlockOps.moveBlocksBy(blocks, setOf(4L), -1).map { it.id })
+        assertEquals(listOf(1L, 3L, 2L, 4L, 5L), BlockOps.moveBlocksBy(blocks, setOf(2L), 1).map { it.id })
+        assertEquals(listOf(1L, 2L, 5L, 3L, 4L), BlockOps.moveBlocksBy(blocks, setOf(3L, 4L), 1).map { it.id })
+        // Edges and no-op inputs keep the list untouched.
+        assertEquals(blocks, BlockOps.moveBlocksBy(blocks, setOf(1L), -1))
+        assertEquals(blocks, BlockOps.moveBlocksBy(blocks, setOf(5L), 1))
+        assertEquals(blocks, BlockOps.moveBlocksBy(blocks, setOf(1L, 2L, 3L, 4L, 5L), 1))
+        assertEquals(blocks, BlockOps.moveBlocksBy(blocks, emptySet(), 1))
+        assertEquals(blocks, BlockOps.moveBlocksBy(blocks, setOf(1L), 0))
+        val single = listOf(p(1, "一"))
+        assertEquals(single, BlockOps.moveBlocksBy(single, setOf(1L), 1))
+    }
+
+    @Test
+    fun `split and convert keep indent only for list types`() {
+        val list = listOf(p(1, "任务", BlockType.TODO).copy(indent = 2))
+
+        val split = BlockOps.splitOnNewlines(list, 1, "任务\n子任务", 7)
+        assertEquals(BlockType.TODO, split.blocks[1].type)
+        assertEquals(listOf(2, 2), split.blocks.map { it.indent })
+
+        assertEquals(0, BlockOps.convert(list, 1, BlockType.PARAGRAPH)[0].indent)
+        assertEquals(0, BlockOps.convert(list, 1, BlockType.CODE)[0].indent)
+        assertEquals(2, BlockOps.convert(list, 1, BlockType.BULLET)[0].indent)
+        assertEquals(0, BlockOps.appendImagesToBlock(list, 1, listOf("a.jpg"))[0].indent)
+        assertEquals(0, BlockOps.toggleTodoForSelection(list, setOf(1L))[0].indent)
+        assertEquals(2, BlockOps.toggleTodoForSelection(listOf(p(2, "条目", BlockType.BULLET).copy(indent = 2)), setOf(2L))[0].indent)
+    }
+
+    @Test
+    fun `copy text indents list items and restarts numbering per level`() {
+        val blocks = listOf(
+            p(1, "一级一", BlockType.NUMBERED),
+            p(2, "二级一", BlockType.NUMBERED).copy(indent = 1),
+            p(3, "二级二", BlockType.NUMBERED).copy(indent = 1),
+            p(4, "一级二", BlockType.NUMBERED),
+            p(5, "子任务", BlockType.TODO).copy(indent = 2),
+        )
+
+        assertEquals(
+            "1. 一级一\n  1. 二级一\n  2. 二级二\n1. 一级二\n    [ ] 子任务",
+            BlockOps.copyText(blocks, blocks.mapTo(HashSet()) { it.id }),
+        )
+    }
 }

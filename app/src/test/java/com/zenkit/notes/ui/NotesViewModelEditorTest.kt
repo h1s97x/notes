@@ -2,6 +2,7 @@ package com.zenkit.notes.ui
 
 import android.net.TestUri
 import com.zenkit.notes.domain.Block
+import com.zenkit.notes.domain.BlockIndent
 import com.zenkit.notes.domain.BlockType
 import com.zenkit.notes.domain.NoteDraftPolicy
 import com.zenkit.notes.domain.SlashCommand
@@ -801,5 +802,57 @@ class NotesViewModelEditorTest : NotesViewModelTestSupport() {
         assertNotNull(state.rangeSelection)
         assertEquals(1L, state.selectedTextBlock?.id)
         assertFalse(state.copy(selectedBlockIds = setOf(1L)).rangeSelection != null)
+    }
+
+    @Test
+    fun indentAndMoveSelectedBlocksUpdateEditorState() = runTest(dispatcher) {
+        val seeded = store.seedNote(
+            note(
+                id = 1,
+                blocks = listOf(
+                    block(1, "一", BlockType.TODO),
+                    block(2, "二", BlockType.TODO),
+                    block(3, "三"),
+                ),
+            ),
+        )
+        val vm = createVm()
+        vm.openNote(seeded.id)
+
+        vm.onIndentBlock(1L)
+        assertEquals(1, vm.editor().blocks[0].indent)
+        vm.onIndentBlock(1L)
+        vm.onIndentBlock(1L)
+        vm.onIndentBlock(1L)
+        assertEquals(BlockIndent.MAX, vm.editor().blocks[0].indent)
+        vm.onIndentBlock(1L, outdent = true)
+        assertEquals(BlockIndent.MAX - 1, vm.editor().blocks[0].indent)
+
+        // Blocks that are not list items never gain an indent, and a no-op leaves the state untouched.
+        val before = vm.editor()
+        vm.onIndentBlock(3L)
+        assertEquals(before, vm.editor())
+
+        vm.onToggleBlockSelected(1L)
+        vm.onToggleBlockSelected(2L)
+        vm.onShiftIndentSelected(1)
+        assertEquals(listOf(BlockIndent.MAX, 1, 0), vm.editor().blocks.map { it.indent })
+        assertEquals(setOf(1L, 2L), vm.editor().selectedBlockIds)
+        vm.onShiftIndentSelected(-1)
+        assertEquals(listOf(BlockIndent.MAX - 1, 0, 0), vm.editor().blocks.map { it.indent })
+
+        vm.onMoveSelected(1)
+        assertEquals(listOf(3L, 1L, 2L), vm.editor().blocks.map { it.id })
+        vm.onMoveSelected(-1)
+        assertEquals(listOf(1L, 2L, 3L), vm.editor().blocks.map { it.id })
+        // Already at the top edge: the selection stays put.
+        vm.onMoveSelected(-1)
+        assertEquals(listOf(1L, 2L, 3L), vm.editor().blocks.map { it.id })
+        // Nothing selected: no change.
+        vm.onClearBlockSelection()
+        val unchanged = vm.editor()
+        vm.onMoveSelected(1)
+        vm.onShiftIndentSelected(1)
+        assertEquals(unchanged, vm.editor())
     }
 }

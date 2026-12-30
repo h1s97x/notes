@@ -1531,6 +1531,34 @@ class NotesViewModel(
         mutateEditor { it.copy(blocks = blocks) }
     }
 
+    /** Indents (or outdents) a single list item, used by Tab / Shift+Tab inside a list block. */
+    fun onIndentBlock(blockId: Long, outdent: Boolean = false) {
+        val current = _editorState.value ?: return
+        val blocks = if (outdent) BlockOps.outdent(current.blocks, blockId) else BlockOps.indent(current.blocks, blockId)
+        if (blocks == current.blocks) return
+        mutateEditor { it.copy(blocks = blocks) }
+    }
+
+    /** Indents ([delta] > 0) or outdents ([delta] < 0) every selected list item; the selection stays. */
+    fun onShiftIndentSelected(delta: Int) {
+        val current = _editorState.value ?: return
+        val ids = current.selectedBlockIds
+        if (ids.isEmpty()) return
+        val blocks = BlockOps.shiftIndent(current.blocks, ids, delta)
+        if (blocks == current.blocks) return
+        mutateEditor { it.copy(blocks = blocks) }
+    }
+
+    /** Moves the selected blocks one step up ([delta] < 0) or down ([delta] > 0) as one group. */
+    fun onMoveSelected(delta: Int) {
+        val current = _editorState.value ?: return
+        val ids = current.selectedBlockIds
+        if (ids.isEmpty()) return
+        val blocks = BlockOps.moveBlocksBy(current.blocks, ids, delta)
+        if (blocks == current.blocks) return
+        mutateEditor { it.copy(blocks = blocks) }
+    }
+
     fun onBatchToggleTodo() {
         val current = _editorState.value ?: return
         val ids = current.selectedBlockIds

@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -122,6 +123,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenkit.notes.R
 import com.zenkit.notes.data.ImageStore
 import com.zenkit.notes.domain.Block
+import com.zenkit.notes.domain.BlockIndent
 import com.zenkit.notes.domain.BlockType
 import com.zenkit.notes.domain.ExportColors
 import com.zenkit.notes.domain.InlineFormat
@@ -479,6 +481,10 @@ fun EditorScreen(
                         onCopy = viewModel::onBatchCopy,
                         onCut = viewModel::onBatchCut,
                         onDelete = { confirmDeleteBlocks = true },
+                        onIndent = { viewModel.onShiftIndentSelected(1) },
+                        onOutdent = { viewModel.onShiftIndentSelected(-1) },
+                        onMoveUp = { viewModel.onMoveSelected(-1) },
+                        onMoveDown = { viewModel.onMoveSelected(1) },
                     )
 
                     EditorBottomPanel.FORMAT -> {
@@ -1103,7 +1109,8 @@ private fun BlockRow(
                 .clip(NotesShapes.Block)
                 .background(if (selected) palette.accentSoft.copy(alpha = 0.55f) else Color.Transparent)
                 .then(swipeModifier)
-                .padding(horizontal = 6.dp, vertical = 3.dp),
+                // List items shift right by one step per nesting level.
+                .padding(start = 6.dp + (BlockIndent.normalize(block.type, block.indent) * 20).dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
         ) {
             BlockContent(
                 block = block,
@@ -1121,9 +1128,11 @@ private fun BlockRow(
 }
 
 private fun numberedIndex(blocks: List<Block>, index: Int): Int {
+    // Only the numbered items of the same nesting level form a run, so each level restarts at 1.
+    val level = blocks[index].indent
     var n = 1
     var i = index - 1
-    while (i >= 0 && blocks[i].type == BlockType.NUMBERED) {
+    while (i >= 0 && blocks[i].type == BlockType.NUMBERED && blocks[i].indent == level) {
         n++
         i--
     }
@@ -1386,11 +1395,17 @@ private fun BlockTextField(
             }
             .onPreviewKeyEvent { event ->
                 val atStart = value.selection.collapsed && value.selection.start == 0
-                if (event.type == KeyEventType.KeyDown && event.key == Key.Backspace && atStart) {
-                    viewModel.onBlockBackspaceAtStart(block.id)
-                    true
-                } else {
-                    false
+                when {
+                    // Tab / Shift+Tab change the nesting level of list items instead of moving focus.
+                    event.type == KeyEventType.KeyDown && event.key == Key.Tab && block.type.isList -> {
+                        viewModel.onIndentBlock(block.id, event.isShiftPressed)
+                        true
+                    }
+                    event.type == KeyEventType.KeyDown && event.key == Key.Backspace && atStart -> {
+                        viewModel.onBlockBackspaceAtStart(block.id)
+                        true
+                    }
+                    else -> false
                 }
             },
         textStyle = effectiveStyle,
@@ -1953,6 +1968,10 @@ private fun BlockActionBar(
     onCopy: () -> Unit,
     onCut: () -> Unit,
     onDelete: () -> Unit,
+    onIndent: () -> Unit,
+    onOutdent: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
 ) {
     Surface(
         color = palette.surfaceAlt,
@@ -2000,6 +2019,17 @@ private fun BlockActionBar(
                 BlockActionItem(AppIconKind.Copy, stringResource(R.string.block_action_copy), palette.accent, onCopy)
                 BlockActionItem(AppIconKind.Cut, stringResource(R.string.block_action_cut), palette.accent, onCut)
                 BlockActionItem(AppIconKind.Trash, stringResource(R.string.block_action_delete), palette.danger, onDelete)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                BlockActionItem(AppIconKind.MoveUp, stringResource(R.string.block_action_move_up), palette.accent, onMoveUp)
+                BlockActionItem(AppIconKind.MoveDown, stringResource(R.string.block_action_move_down), palette.accent, onMoveDown)
+                BlockActionItem(AppIconKind.Indent, stringResource(R.string.block_action_indent), palette.accent, onIndent)
+                BlockActionItem(AppIconKind.Outdent, stringResource(R.string.block_action_outdent), palette.accent, onOutdent)
             }
         }
     }

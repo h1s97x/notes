@@ -38,8 +38,12 @@ object NoteExport {
             append(cleanTitle).append("\n\n")
         }
         var number = 1
+        var level = 0
         for (block in blocks) {
-            if (block.type != BlockType.NUMBERED) number = 1
+            val indent = BlockIndent.normalize(block.type, block.indent)
+            if (block.type != BlockType.NUMBERED || indent != level) number = 1
+            level = indent
+            val pad = "  ".repeat(indent)
             // Empty image / table blocks are invisible (or skipped) elsewhere; never emit blank lines.
             if (block.type == BlockType.IMAGE && block.images.isEmpty()) continue
             if (block.type == BlockType.TABLE && (block.table == null || block.table.rowCount == 0)) continue
@@ -47,9 +51,9 @@ object NoteExport {
                 BlockType.HEADING1, BlockType.HEADING2, BlockType.HEADING3, BlockType.SUBTITLE,
                 BlockType.PARAGRAPH, BlockType.HIGHLIGHT, BlockType.CODE -> block.text
                 BlockType.QUOTE -> "「${block.text}」"
-                BlockType.TODO -> (if (block.checked) "☑ " else "☐ ") + block.text
-                BlockType.BULLET -> "• " + block.text
-                BlockType.NUMBERED -> "${number++}. " + block.text
+                BlockType.TODO -> pad + (if (block.checked) "☑ " else "☐ ") + block.text
+                BlockType.BULLET -> pad + "• " + block.text
+                BlockType.NUMBERED -> pad + "${number++}. " + block.text
                 BlockType.DIVIDER -> "————————"
                 BlockType.IMAGE -> "[图片]"
                 BlockType.TABLE -> block.table?.rows?.joinToString("\n") { row -> row.joinToString("\t") }.orEmpty()
@@ -68,15 +72,19 @@ object NoteExport {
             append("# ").append(cleanTitle).append("\n\n")
         }
         var number = 1
+        var level = 0
         for (block in blocks) {
-            if (block.type != BlockType.NUMBERED) number = 1
+            val indent = BlockIndent.normalize(block.type, block.indent)
+            if (block.type != BlockType.NUMBERED || indent != level) number = 1
+            level = indent
+            val pad = "  ".repeat(indent)
             when (block.type) {
                 BlockType.HEADING1 -> append("## ").append(inlineMarkdown(block)).append("\n\n")
                 BlockType.HEADING2 -> append("### ").append(inlineMarkdown(block)).append("\n\n")
                 BlockType.HEADING3, BlockType.SUBTITLE -> append("#### ").append(inlineMarkdown(block)).append("\n\n")
-                BlockType.TODO -> append(if (block.checked) "- [x] " else "- [ ] ").append(inlineMarkdown(block)).append("\n")
-                BlockType.BULLET -> append("- ").append(inlineMarkdown(block)).append("\n")
-                BlockType.NUMBERED -> append("${number++}. ").append(inlineMarkdown(block)).append("\n")
+                BlockType.TODO -> append(pad).append(if (block.checked) "- [x] " else "- [ ] ").append(inlineMarkdown(block)).append("\n")
+                BlockType.BULLET -> append(pad).append("- ").append(inlineMarkdown(block)).append("\n")
+                BlockType.NUMBERED -> append(pad).append("${number++}. ").append(inlineMarkdown(block)).append("\n")
                 BlockType.QUOTE -> append("> ").append(inlineMarkdown(block)).append("\n\n")
                 BlockType.DIVIDER -> append("---\n\n")
                 BlockType.HIGHLIGHT -> append("== ").append(inlineMarkdown(block)).append(" ==\n\n")
@@ -130,17 +138,22 @@ object NoteExport {
         val cleanTitle = title.trim()
         if (cleanTitle.isNotEmpty()) append("<h1>").append(htmlEscape(cleanTitle)).append("</h1>\n")
         var number = 1
+        var level = 0
         for (block in blocks) {
-            if (block.type != BlockType.NUMBERED) number = 1
+            val indent = BlockIndent.normalize(block.type, block.indent)
+            if (block.type != BlockType.NUMBERED || indent != level) number = 1
+            level = indent
+            val style = if (indent > 0) " style=\"margin-left:${indent * 20}px\"" else ""
             when (block.type) {
                 BlockType.HEADING1 -> append("<h2>").append(inlineHtml(block)).append("</h2>\n")
                 BlockType.HEADING2 -> append("<h3>").append(inlineHtml(block)).append("</h3>\n")
                 BlockType.HEADING3, BlockType.SUBTITLE -> append("<h4>").append(inlineHtml(block)).append("</h4>\n")
                 BlockType.PARAGRAPH -> append("<p>").append(inlineHtml(block)).append("</p>\n")
-                BlockType.TODO -> append("<div class=\"todo\">").append(if (block.checked) "☑ " else "☐ ")
-                    .append(inlineHtml(block)).append("</div>\n")
-                BlockType.BULLET -> append("<ul><li>").append(inlineHtml(block)).append("</li></ul>\n")
-                BlockType.NUMBERED -> append("<ol start=\"${number++}\"><li>").append(inlineHtml(block)).append("</li></ol>\n")
+                BlockType.TODO -> append("<div class=\"todo\"").append(style).append(">")
+                    .append(if (block.checked) "☑ " else "☐ ").append(inlineHtml(block)).append("</div>\n")
+                BlockType.BULLET -> append("<ul").append(style).append("><li>").append(inlineHtml(block)).append("</li></ul>\n")
+                BlockType.NUMBERED -> append("<ol start=\"${number++}\"").append(style).append("><li>")
+                    .append(inlineHtml(block)).append("</li></ol>\n")
                 BlockType.QUOTE -> append("<blockquote>").append(inlineHtml(block)).append("</blockquote>\n")
                 BlockType.DIVIDER -> append("<hr>\n")
                 BlockType.HIGHLIGHT -> append("<div class=\"highlight\">").append(inlineHtml(block)).append("</div>\n")

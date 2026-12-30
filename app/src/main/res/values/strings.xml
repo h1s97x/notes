@@ -170,6 +170,10 @@
     <string name="block_action_copy">复制</string>
     <string name="block_action_cut">剪切</string>
     <string name="block_action_delete">删除</string>
+    <string name="block_action_move_up">上移</string>
+    <string name="block_action_move_down">下移</string>
+    <string name="block_action_indent">缩进</string>
+    <string name="block_action_outdent">取消缩进</string>
     <string name="block_action_delete_dialog_title">删除选中的 %1$d 个块？</string>
     <string name="block_action_delete_dialog_message">删除后无法恢复。</string>
     <string name="block_action_delete_confirm">删除</string>

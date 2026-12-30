@@ -60,6 +60,7 @@ object BlockCodec {
                     emptyList()
                 },
                 table = if (type == BlockType.TABLE) table?.takeIf { it.rowCount > 0 } ?: TableData() else null,
+                indent = BlockIndent.normalize(type, obj.int("in")),
             )
         }
     }
@@ -72,7 +73,7 @@ object BlockCodec {
         }
     }
 
-    private fun Block.toJsonMap(): Map<String, Any?> = linkedMapOf(
+    private fun Block.toJsonMap(): Map<String, Any?> = linkedMapOf<String, Any?>(
         "id" to id,
         "t" to type.name,
         "x" to text,
@@ -91,5 +92,9 @@ object BlockCodec {
         "ck" to checked,
         "im" to images,
         "tb" to table?.rows,
-    )
+        // Only indented list items carry the key, so notes saved before indent support stay byte-identical.
+    ).apply {
+        val level = BlockIndent.normalize(type, indent)
+        if (level > 0) put("in", level)
+    }
 }

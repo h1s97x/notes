@@ -14,6 +14,7 @@ import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteFts
 import com.zenkit.notes.domain.NoteSorter
+import com.zenkit.notes.domain.TagEditor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -141,6 +142,8 @@ class FakeNotesStore : NotesStore {
     var failEmptyTrash = false
     var failArchive = false
     var failUnarchive = false
+    var failRenameTag = false
+    var failDeleteTag = false
     var failSaveLibrary = false
     var failRenameLibrary = false
     var failDeleteLibrary = false
@@ -159,6 +162,8 @@ class FakeNotesStore : NotesStore {
     val restoredIds = mutableListOf<Long>()
     val archiveCalls = mutableListOf<Pair<Long, Long>>()
     val unarchivedIds = mutableListOf<Long>()
+    val renamedTags = mutableListOf<Pair<String, String>>()
+    val deletedTags = mutableListOf<String>()
     var emptyTrashCalls = 0
     val savedLibraries = mutableListOf<String>()
     val renamedLibraries = mutableListOf<Pair<Long, String>>()
@@ -326,6 +331,36 @@ class FakeNotesStore : NotesStore {
         val found = archivedState.value.firstOrNull { it.id == id } ?: return
         archivedState.value = archivedState.value.filterNot { it.id == id }
         notesState.value = notesState.value.filterNot { it.id == id } + found.copy(archivedAt = null)
+    }
+
+    override suspend fun renameTag(from: String, to: String): Int {
+        if (failRenameTag) throw IllegalStateException("renameTag failed")
+        val target = TagEditor.cleanTag(to) ?: return 0
+        renamedTags += from to target
+        return updateTags { tags -> TagEditor.rename(tags, from, target) }
+    }
+
+    override suspend fun deleteTag(tag: String): Int {
+        if (failDeleteTag) throw IllegalStateException("deleteTag failed")
+        deletedTags += tag
+        return updateTags { tags -> TagEditor.remove(tags, tag) }
+    }
+
+    private fun updateTags(transform: (List<String>) -> List<String>?): Int {
+        var changed = 0
+        fun apply(list: List<Note>): List<Note> = list.map { note ->
+            val nextTags = transform(note.tags)
+            if (nextTags == null || nextTags == note.tags) {
+                note
+            } else {
+                changed++
+                note.copy(tags = nextTags)
+            }
+        }
+        notesState.value = apply(notesState.value)
+        archivedState.value = apply(archivedState.value)
+        trashState.value = apply(trashState.value)
+        return changed
     }
 
     override suspend fun saveLibrary(name: String): Library {

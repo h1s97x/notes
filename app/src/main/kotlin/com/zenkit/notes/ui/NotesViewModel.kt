@@ -36,6 +36,7 @@ import com.zenkit.notes.domain.NotesSettings
 import com.zenkit.notes.domain.SlashCommand
 import com.zenkit.notes.domain.SlashCommands
 import com.zenkit.notes.domain.TableData
+import com.zenkit.notes.domain.TagEditor
 import com.zenkit.notes.domain.TagParser
 import com.zenkit.notes.domain.TextUtil
 import com.zenkit.notes.domain.ThemeMode
@@ -210,6 +211,8 @@ sealed interface NotesEvent {
     data object LibraryDeleted : NotesEvent
     data class LibraryExists(val name: String) : NotesEvent
     data class LibraryRenamed(val name: String) : NotesEvent
+    data class TagRenamed(val name: String) : NotesEvent
+    data class TagDeleted(val tag: String) : NotesEvent
     data class NoteLibraryChanged(val libraryName: String?) : NotesEvent
     data class BackupExported(val noteCount: Int) : NotesEvent
     data class BackupImported(
@@ -796,6 +799,44 @@ class NotesViewModel(
                 if (runCatching { store.deleteLibrary(id) }.isSuccess) {
                     if (selectedLibraryId.value == id) selectedLibraryId.value = null
                     _events.tryEmit(NotesEvent.LibraryDeleted)
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                }
+            }
+        }
+    }
+
+    /** Renames a tag on every note; related notes merge when the target tag already exists. */
+    fun renameTag(from: String, to: String) {
+        val source = TagEditor.cleanTag(from) ?: return
+        val target = TagEditor.cleanTag(to) ?: return
+        if (source == target) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                if (runCatching { store.renameTag(source, target) }.isSuccess) {
+                    if (selectedTag.value?.equals(source, ignoreCase = true) == true) {
+                        selectedTag.value = target
+                    }
+                    resetPaging()
+                    _events.tryEmit(NotesEvent.TagRenamed(target))
+                } else {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                }
+            }
+        }
+    }
+
+    /** Removes a tag from every note and clears it from the home filter when it was active. */
+    fun deleteTag(tag: String) {
+        val source = TagEditor.cleanTag(tag) ?: return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                if (runCatching { store.deleteTag(source) }.isSuccess) {
+                    if (selectedTag.value?.equals(source, ignoreCase = true) == true) {
+                        selectedTag.value = null
+                    }
+                    resetPaging()
+                    _events.tryEmit(NotesEvent.TagDeleted(source))
                 } else {
                     _events.tryEmit(NotesEvent.ActionFailed)
                 }

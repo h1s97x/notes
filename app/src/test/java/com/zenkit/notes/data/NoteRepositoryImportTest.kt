@@ -4,6 +4,7 @@ import com.zenkit.notes.domain.BackupPayload
 import com.zenkit.notes.domain.Block
 import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.Note
+import com.zenkit.notes.domain.NoteFts
 import com.zenkit.notes.domain.TagCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -724,5 +725,129 @@ class NoteRepositoryImportTest {
         // The earlier index row survives and no partial row was left behind.
         assertEquals(1, noteDao.ftsRows.size)
         assertTrue(imported.id in noteDao.ftsRows)
+    }
+
+    @Test
+    fun `renameTag updates active archived and trash notes without touching timestamps`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val tx = TransactionRecorder(noteDao, libraryDao)
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 9_000L }, transaction = tx.runner)
+
+        fun tagged(title: String, tags: List<String>) = Note(
+            title = title,
+            blocks = listOf(Block(id = 1L, text = "正文")),
+            tags = tags,
+            createdAt = 10L,
+            updatedAt = 20L,
+        )
+        val active = repository.save(tagged("进行中", listOf("Work", "学习")))
+        val archived = repository.save(tagged("归档", listOf("work")))
+        repository.archive(archived.id, at = 300L)
+        val trashed = repository.save(tagged("回收站", listOf("WORK")))
+        repository.moveToTrash(trashed.id, at = 400L)
+        val untouched = repository.save(tagged("无关", listOf("生活")))
+        val runsBefore = tx.runs
+
+        val changed = repository.renameTag("work", " 编程 ")
+
+        assertEquals(3, changed)
+        assertEquals(runsBefore + 1, tx.runs)
+        val stored = noteDao.rows.associateBy { it.title }
+        assertEquals(listOf("编程", "学习"), stored.getValue("进行中").toDomain().tags)
+        assertEquals(listOf("编程"), stored.getValue("归档").toDomain().tags)
+        assertEquals(listOf("编程"), stored.getValue("回收站").toDomain().tags)
+        assertEquals(listOf("生活"), stored.getValue("无关").toDomain().tags)
+        val activeRow = stored.getValue("进行中")
+        assertEquals(active.id, activeRow.id)
+        assertEquals(10L, activeRow.createdAt)
+        assertEquals(20L, activeRow.updatedAt)
+        assertEquals(300L, stored.getValue("归档").archivedAt)
+        assertEquals(20L, stored.getValue("归档").updatedAt)
+        assertEquals(400L, stored.getValue("回收站").deletedAt)
+        assertEquals(20L, stored.getValue("回收站").updatedAt)
+        assertEquals(untouched.tags, stored.getValue("无关").toDomain().tags)
+
+        // The FTS index is rewritten for the touched rows only.
+        for (title in listOf("进行中", "归档", "回收站")) {
+            val row = stored.getValue(title)
+            val domain = row.toDomain()
+            assertFalse(NoteFts.matches(domain, "#work"))
+            assertTrue(NoteFts.matches(domain, "#编程"))
+            assertEquals(NoteFts.indexTokens(domain), noteDao.ftsRows.getValue(row.id))
+        }
+        assertEquals(NoteFts.indexTokens(stored.getValue("无关").toDomain()), noteDao.ftsRows.getValue(untouched.id))
+
+        // Blank targets and unknown sources are no-ops.
+        assertEquals(0, repository.renameTag("work", "   "))
+        assertEquals(0, repository.renameTag("不存在", "新名"))
+        assertEquals(listOf("编程", "学习"), noteDao.rows.first { it.title == "进行中" }.toDomain().tags)
+    }
+
+    @Test
+    fun `deleteTag removes tags across notes and rolls back when a write fails`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val tx = TransactionRecorder(noteDao, libraryDao)
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 9_000L }, transaction = tx.runner)
+
+        val first = repository.save(
+            Note(
+                title = "第一条",
+                blocks = listOf(Block(id = 1L, text = "正文一")),
+                tags = listOf("Work", "学习"),
+                createdAt = 10L,
+                updatedAt = 20L,
+            ),
+        )
+        val second = repository.save(
+            Note(
+                title = "第二条",
+                blocks = listOf(Block(id = 1L, text = "正文二")),
+                tags = listOf("WORK"),
+                createdAt = 30L,
+                updatedAt = 40L,
+            ),
+        )
+        repository.archive(second.id, at = 500L)
+        val runsBefore = tx.runs
+
+        assertEquals(2, repository.deleteTag(" work "))
+        assertEquals(runsBefore + 1, tx.runs)
+        val firstRow = noteDao.rows.first { it.title == "第一条" }
+        val secondRow = noteDao.rows.first { it.title == "第二条" }
+        assertEquals(listOf("学习"), firstRow.toDomain().tags)
+        assertEquals(emptyList<String>(), secondRow.toDomain().tags)
+        assertEquals(10L, firstRow.createdAt)
+        assertEquals(20L, firstRow.updatedAt)
+        assertEquals(500L, secondRow.archivedAt)
+        assertEquals(40L, secondRow.updatedAt)
+        assertFalse(NoteFts.matches(firstRow.toDomain(), "#work"))
+        assertTrue(NoteFts.matches(firstRow.toDomain(), "#学习"))
+        assertEquals(NoteFts.indexTokens(firstRow.toDomain()), noteDao.ftsRows.getValue(first.id))
+        assertEquals(NoteFts.indexTokens(secondRow.toDomain()), noteDao.ftsRows.getValue(second.id))
+
+        // Blank tag is ignored and never opens a transaction.
+        assertEquals(0, repository.deleteTag("  "))
+        assertEquals(runsBefore + 1, tx.runs)
+
+        // A failure halfway through restores every row and index entry.
+        repository.save(
+            Note(
+                title = "失败点",
+                blocks = listOf(Block(id = 1L, text = "正文三")),
+                tags = listOf("生活", "学习"),
+                createdAt = 50L,
+                updatedAt = 60L,
+            ),
+        )
+        val rowsBefore = noteDao.rows.toList()
+        val ftsBefore = noteDao.ftsRows.toMap()
+        noteDao.failOnUpsertTitle = "失败点"
+        assertFailsWith<IllegalStateException> {
+            repository.deleteTag("学习")
+        }
+        assertEquals(rowsBefore, noteDao.rows)
+        assertEquals(ftsBefore, noteDao.ftsRows)
     }
 }

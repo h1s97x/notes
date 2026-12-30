@@ -712,4 +712,82 @@ class NotesViewModelHomeTest : NotesViewModelTestSupport() {
         assertEquals(150, home.totalCount)
         assertTrue(home.hasMore)
     }
+
+    @Test
+    fun tagRenameAndDeleteUpdateNotesFiltersAndEmitEvents() = runTest(dispatcher) {
+        store.seedNote(note(id = 1, title = "A", updatedAt = 5).copy(tags = listOf("Work", "学习")))
+        store.seedNote(note(id = 2, title = "B", updatedAt = 6).copy(tags = listOf("work")))
+        val vm = createVm()
+        val events = collectEvents(vm)
+        val observer = observeHome(vm)
+
+        // Invalid or unchanged inputs are ignored without touching the store.
+        vm.renameTag("  ", "新名")
+        vm.renameTag("Work", " ## ")
+        vm.renameTag("Work", "Work")
+        vm.deleteTag("   ")
+        advanceUntilIdle()
+        assertTrue(store.renamedTags.isEmpty())
+        assertTrue(store.deletedTags.isEmpty())
+        assertTrue(events.isEmpty())
+
+        vm.onTagSelected("Work")
+        advanceUntilIdle()
+        assertEquals("Work", observer.home!!.selectedTag)
+
+        // Renaming the active filter tag makes the filter follow the new name.
+        vm.renameTag("Work", " 职场 ")
+        advanceUntilIdle()
+        assertEquals(listOf("Work" to "职场"), store.renamedTags)
+        assertEquals(listOf(NotesEvent.TagRenamed("职场")), events.toList())
+        events.clear()
+        var home = observer.home!!
+        assertEquals("职场", home.selectedTag)
+        assertTrue("职场" in home.allTags)
+        assertFalse("Work" in home.allTags)
+        assertEquals(listOf("职场", "学习"), store.notesState.value.first { it.id == 1L }.tags)
+        assertEquals(listOf("职场"), store.notesState.value.first { it.id == 2L }.tags)
+
+        // Renaming another tag keeps the selection unchanged.
+        vm.renameTag("学习", "读书")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.TagRenamed("读书")), events.toList())
+        events.clear()
+        assertEquals("职场", observer.home!!.selectedTag)
+
+        store.failRenameTag = true
+        vm.renameTag("职场", "工作")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        events.clear()
+        store.failRenameTag = false
+        assertEquals("职场", observer.home!!.selectedTag)
+        assertEquals(listOf("职场", "读书"), store.notesState.value.first { it.id == 1L }.tags)
+
+        // Deleting an inactive tag leaves the selection alone.
+        vm.deleteTag("读书")
+        advanceUntilIdle()
+        assertEquals(listOf("读书"), store.deletedTags)
+        assertEquals(listOf(NotesEvent.TagDeleted("读书")), events.toList())
+        events.clear()
+        assertEquals("职场", observer.home!!.selectedTag)
+        assertEquals(listOf("职场"), store.notesState.value.first { it.id == 1L }.tags)
+
+        // Deleting the active tag clears the selection.
+        vm.deleteTag("职场")
+        advanceUntilIdle()
+        assertEquals(listOf("读书", "职场"), store.deletedTags)
+        assertEquals(listOf(NotesEvent.TagDeleted("职场")), events.toList())
+        events.clear()
+        home = observer.home!!
+        assertNull(home.selectedTag)
+        assertTrue(home.allTags.isEmpty())
+        assertEquals(emptyList<String>(), store.notesState.value.first { it.id == 1L }.tags)
+
+        store.failDeleteTag = true
+        vm.deleteTag("职场")
+        advanceUntilIdle()
+        assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
+        store.failDeleteTag = false
+    }
 }

@@ -56,6 +56,8 @@
     <string name="library_saved">已创建笔记库</string>
     <string name="library_renamed">已重命名笔记库</string>
     <string name="library_deleted">已删除笔记库</string>
+    <string name="tag_renamed">已重命名标签为「%1$s」</string>
+    <string name="tag_deleted">已删除标签「%1$s」</string>
     <string name="library_all">全部笔记</string>
     <string name="library_empty">还没有笔记库，先创建一个吧</string>
     <string name="library_empty_title">「%1$s」里还没有便签</string>
@@ -67,6 +69,18 @@
     <string name="library_moved_snackbar">已移动到「%1$s」</string>
     <string name="library_removed_snackbar">已移出笔记库</string>
     <string name="filter_manage_library">管理笔记库</string>
+    <string name="filter_manage_tag">管理标签</string>
+    <string name="tag_manage">管理标签</string>
+    <string name="tag_manage_desc">重命名或删除标签会同步更新所有便签（含归档与回收站）</string>
+    <string name="tag_manage_empty">暂无标签</string>
+    <string name="tag_rename_title">重命名标签</string>
+    <string name="tag_rename_confirm">保存</string>
+    <string name="tag_name_hint">输入新的标签名称</string>
+    <string name="tag_rename_action">重命名标签 %1$s</string>
+    <string name="tag_delete_action">删除标签 %1$s</string>
+    <string name="tag_delete_title">删除标签？</string>
+    <string name="tag_delete_confirm">将从所有便签中移除标签「%1$s」，便签本身不会删除。</string>
+    <string name="tag_delete">删除</string>
     <string name="sort">排序</string>
     <string name="sort_updated">最近修改</string>
     <string name="sort_created">最近创建</string>

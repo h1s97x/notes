@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -82,6 +83,8 @@ import com.zenkit.notes.domain.NoteSearch
 import com.zenkit.notes.domain.NoteSort
 import com.zenkit.notes.domain.NoteText
 import com.zenkit.notes.domain.NoteTimeFilter
+import com.zenkit.notes.domain.TagParser
+import com.zenkit.notes.domain.TextUtil
 import com.zenkit.notes.ui.components.AppIcon
 import com.zenkit.notes.ui.components.AppIconKind
 import com.zenkit.notes.ui.components.ConfirmDialog
@@ -136,6 +139,8 @@ fun HomeScreen(
     onDeleteLibrary: (Long) -> Unit,
     onMoveNoteToLibrary: (Note, Long?) -> Unit,
     onMoveNoteToNewLibrary: (Note, String) -> Unit,
+    onRenameTag: (String, String) -> Unit,
+    onDeleteTag: (String) -> Unit,
     onRetryLoad: () -> Unit,
     onLoadMore: () -> Unit,
 ) {
@@ -150,11 +155,14 @@ fun HomeScreen(
     var showMenu by rememberSaveable { mutableStateOf(false) }
     var showFilterSheet by rememberSaveable { mutableStateOf(false) }
     var showLibrarySheet by rememberSaveable { mutableStateOf(false) }
+    var showTagSheet by rememberSaveable { mutableStateOf(false) }
     // Only IDs are saved across configuration changes; the dialogs resolve the latest objects
     // from [state] so an open picker / confirmation survives rotation or resizing.
     var pendingDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingDeleteLibraryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingRenameLibraryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingRenameTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDeleteTag by rememberSaveable { mutableStateOf<String?>(null) }
     var movingNoteId by rememberSaveable { mutableStateOf<Long?>(null) }
     val librariesById = remember(state.libraries) { state.libraries.associateBy { it.id } }
     val notesById = remember(state.visibleNotes) { state.visibleNotes.associateBy { it.id } }
@@ -395,6 +403,10 @@ fun HomeScreen(
                 showFilterSheet = false
                 showLibrarySheet = true
             },
+            onManageTags = {
+                showFilterSheet = false
+                showTagSheet = true
+            },
             onTagSelected = onTagSelected,
             onTogglePinnedFilter = onTogglePinnedFilter,
             onTimeFilterSelected = onTimeFilterSelected,
@@ -424,6 +436,47 @@ fun HomeScreen(
                 pendingDeleteLibraryId = it.id
             },
             onDismiss = { showLibrarySheet = false },
+        )
+    }
+
+    if (showTagSheet) {
+        TagSheet(
+            tags = state.allTags,
+            palette = palette,
+            onRename = {
+                showTagSheet = false
+                pendingRenameTag = it
+            },
+            onRequestDelete = {
+                showTagSheet = false
+                pendingDeleteTag = it
+            },
+            onDismiss = { showTagSheet = false },
+        )
+    }
+
+    pendingRenameTag?.let { tag ->
+        TagNameDialog(
+            initial = tag,
+            palette = palette,
+            onConfirm = { newName ->
+                pendingRenameTag = null
+                onRenameTag(tag, newName)
+            },
+            onDismiss = { pendingRenameTag = null },
+        )
+    }
+
+    pendingDeleteTag?.let { tag ->
+        ConfirmDialog(
+            title = stringResource(R.string.tag_delete_title),
+            message = stringResource(R.string.tag_delete_confirm, tag),
+            confirmLabel = stringResource(R.string.tag_delete),
+            onConfirm = {
+                pendingDeleteTag = null
+                onDeleteTag(tag)
+            },
+            onDismiss = { pendingDeleteTag = null },
         )
     }
 
@@ -1382,6 +1435,7 @@ private fun FilterSheet(
     palette: NotesPalette,
     onSelectLibrary: (Long?) -> Unit,
     onManageLibraries: () -> Unit,
+    onManageTags: () -> Unit,
     onTagSelected: (String?) -> Unit,
     onTogglePinnedFilter: () -> Unit,
     onTimeFilterSelected: (NoteTimeFilter) -> Unit,
@@ -1449,11 +1503,23 @@ private fun FilterSheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.filter_tag),
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.muted,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.filter_tag),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted,
+                )
+                if (state.allTags.isNotEmpty()) {
+                    TextButton(onClick = onManageTags) {
+                        Text(
+                            text = stringResource(R.string.filter_manage_tag),
+                            color = palette.accent,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             if (state.allTags.isEmpty()) {
                 Text(
@@ -1763,4 +1829,207 @@ private fun LibrarySheet(
             }
         }
     }
+}
+
+@Composable
+private fun TagSheet(
+    tags: List<String>,
+    palette: NotesPalette,
+    onRename: (String) -> Unit,
+    onRequestDelete: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val renameLabel = stringResource(R.string.tag_rename_action, "%s")
+    val deleteLabel = stringResource(R.string.tag_delete_action, "%s")
+    NotesSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.tag_manage),
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.text,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.tag_manage_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted,
+            )
+            Spacer(Modifier.height(12.dp))
+            if (tags.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.tag_manage_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.muted,
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    tags.forEach { tag ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            shape = NotesShapes.Control,
+                            color = palette.surfaceAlt,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppIcon(
+                                    kind = AppIconKind.Tag,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = palette.accent,
+                                    strokeWidth = 1.9.dp,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = tag,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.text,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .pressable(scaleDown = 0.88f) { onRename(tag) }
+                                        .semantics { contentDescription = renameLabel.format(tag) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AppIcon(
+                                        kind = AppIconKind.Edit,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                        tint = palette.body,
+                                        strokeWidth = 1.9.dp,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .pressable(scaleDown = 0.88f) { onRequestDelete(tag) }
+                                        .semantics { contentDescription = deleteLabel.format(tag) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AppIcon(
+                                        kind = AppIconKind.Trash,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = palette.danger,
+                                        strokeWidth = 1.9.dp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagNameDialog(
+    initial: String,
+    palette: NotesPalette,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var value by rememberSaveable(initial, stateSaver = TextFieldValueSaver) {
+        mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length)))
+    }
+    val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
+    val clean = TagParser.parse(value.text).firstOrNull()
+    val canConfirm = clean != null && clean != initial
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        shape = NotesShapes.Panel,
+        title = {
+            Text(
+                text = stringResource(R.string.tag_rename_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.text,
+            )
+        },
+        text = {
+            Surface(
+                shape = NotesShapes.Control,
+                color = palette.surfaceAlt,
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = { raw ->
+                        val limited = TextUtil.takeCodePoints(
+                            raw.text.replace("\n", " "),
+                            TagParser.MAX_TAG_LENGTH + 1,
+                        )
+                        value = if (limited != raw.text) {
+                            raw.copy(
+                                text = limited,
+                                selection = TextRange(
+                                    raw.selection.start.coerceAtMost(limited.length),
+                                    raw.selection.end.coerceAtMost(limited.length),
+                                ),
+                            )
+                        } else {
+                            raw
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    textStyle = style,
+                    singleLine = true,
+                    cursorBrush = SolidColor(palette.accent),
+                    decorationBox = { inner ->
+                        Box {
+                            if (value.text.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.tag_name_hint),
+                                    style = style.copy(color = palette.muted.copy(alpha = 0.7f)),
+                                    maxLines = 1,
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (canConfirm) clean?.let(onConfirm) },
+                enabled = canConfirm,
+            ) {
+                Text(
+                    text = stringResource(R.string.tag_rename_confirm),
+                    color = if (canConfirm) palette.accent else palette.muted.copy(alpha = 0.5f),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = stringResource(R.string.delete_dialog_cancel),
+                    color = palette.body,
+                )
+            }
+        },
+    )
 }

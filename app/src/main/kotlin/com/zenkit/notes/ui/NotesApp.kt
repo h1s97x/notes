@@ -98,6 +98,8 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                 NotesEvent.LibraryDeleted -> context.getString(R.string.library_deleted)
                 is NotesEvent.LibraryExists -> context.getString(R.string.library_exists, event.name)
                 is NotesEvent.LibraryRenamed -> context.getString(R.string.library_renamed)
+                is NotesEvent.TagRenamed -> context.getString(R.string.tag_renamed, event.name)
+                is NotesEvent.TagDeleted -> context.getString(R.string.tag_deleted, event.tag)
                 is NotesEvent.NoteLibraryChanged ->
                     event.libraryName?.let { context.getString(R.string.library_moved_snackbar, it) }
                         ?: context.getString(R.string.library_removed_snackbar)
@@ -230,6 +232,8 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     onDeleteLibrary = viewModel::deleteLibrary,
                     onMoveNoteToLibrary = viewModel::moveNoteToLibrary,
                     onMoveNoteToNewLibrary = viewModel::moveNoteToNewLibrary,
+                    onRenameTag = viewModel::renameTag,
+                    onDeleteTag = viewModel::deleteTag,
                     onRetryLoad = viewModel::retryHomeLoad,
                     onLoadMore = viewModel::loadMore,
                 )

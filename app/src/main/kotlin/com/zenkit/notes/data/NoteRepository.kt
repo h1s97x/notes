@@ -11,6 +11,7 @@ import com.zenkit.notes.domain.NoteFts
 import com.zenkit.notes.domain.NoteSort
 import com.zenkit.notes.domain.NoteSorter
 import com.zenkit.notes.domain.TagCodec
+import com.zenkit.notes.domain.TagEditor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -143,6 +144,41 @@ class NoteRepository(
 
     override suspend fun unarchive(id: Long) {
         dao.unarchive(id)
+    }
+
+    override suspend fun renameTag(from: String, to: String): Int {
+        val source = TagEditor.cleanTag(from) ?: return 0
+        val target = TagEditor.cleanTag(to) ?: return 0
+        if (source == target) return 0
+        return updateTagNotes { tags -> TagEditor.rename(tags, source, target) }
+    }
+
+    override suspend fun deleteTag(tag: String): Int {
+        val source = TagEditor.cleanTag(tag) ?: return 0
+        return updateTagNotes { tags -> TagEditor.remove(tags, source) }
+    }
+
+    /**
+     * Rewrites tags in one transaction and refreshes each touched row's FTS tokens. Timestamps,
+     * library membership, archive and trash markers stay untouched so tag cleanup does not reorder
+     * notes or revive trashed ones.
+     */
+    private suspend fun updateTagNotes(transform: (List<String>) -> List<String>?): Int {
+        var changed = 0
+        transaction {
+            for (entity in dao.findAll()) {
+                val note = entity.toDomain()
+                val nextTags = transform(note.tags) ?: continue
+                if (nextTags == note.tags) continue
+                val updated = note.copy(tags = nextTags)
+                val savedId = dao.upsert(updated.toEntity())
+                val stored = updated.copy(id = savedId)
+                dao.deleteFts(savedId)
+                dao.insertFts(NoteFtsEntity(rowId = savedId, tokens = NoteFts.indexTokens(stored)))
+                changed++
+            }
+        }
+        return changed
     }
 
     override suspend fun saveLibrary(name: String): Library {

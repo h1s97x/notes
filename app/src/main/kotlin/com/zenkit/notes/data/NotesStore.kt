@@ -54,6 +54,12 @@ interface NotesStore {
     suspend fun archive(id: Long, at: Long)
     suspend fun unarchive(id: Long)
 
+    /** Renames tag [from] to [to] across every note (including archived / trashed) and returns changed count. */
+    suspend fun renameTag(from: String, to: String): Int
+
+    /** Removes tag [tag] from every note (including archived / trashed) and returns changed count. */
+    suspend fun deleteTag(tag: String): Int
+
     suspend fun saveLibrary(name: String): Library
     suspend fun renameLibrary(id: Long, name: String): Boolean
     suspend fun deleteLibrary(id: Long)

@@ -522,4 +522,130 @@ class NotesViewModelHomeTest : NotesViewModelTestSupport() {
         store.failAllNotes = false
         assertFalse(vm.exporting.value)
     }
+
+    @Test
+    fun homePaginatesLargeNoteListsAndResetsOnFilterChanges() = runTest(dispatcher) {
+        store.seedLibrary(library(1, "工作"))
+        for (i in 1..150) {
+            store.seedNote(
+                note(
+                    id = i.toLong(),
+                    title = if (i % 2 == 0) "Even $i" else "Odd $i",
+                    pinned = i > 140,
+                    libraryId = if (i <= 70) 1L else null,
+                    updatedAt = i.toLong(),
+                ),
+            )
+        }
+        val vm = createVm()
+        val observer = observeHome(vm)
+
+        var home = observer.home!!
+        assertEquals(60, home.visibleNotes.size)
+        assertEquals(150, home.totalCount)
+        assertEquals(10, home.pinnedCount)
+        assertTrue(home.hasMore)
+        assertEquals(150L, home.visibleNotes.first().id)
+        assertEquals(91L, home.visibleNotes.last().id)
+
+        vm.loadMore()
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(120, home.visibleNotes.size)
+        assertEquals(150, home.totalCount)
+        assertTrue(home.hasMore)
+        assertEquals(31L, home.visibleNotes.last().id)
+
+        vm.loadMore()
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(150, home.visibleNotes.size)
+        assertEquals(150, home.totalCount)
+        assertFalse(home.hasMore)
+        assertEquals(1L, home.visibleNotes.last().id)
+
+        // Calling loadMore on the last page is a no-op.
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(150, observer.home!!.visibleNotes.size)
+
+        // Sorting resets to the first page.
+        vm.onSortSelected(NoteSort.TITLE)
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(60, home.visibleNotes.size)
+        assertEquals(150, home.totalCount)
+        assertTrue(home.hasMore)
+        assertEquals(NoteSort.TITLE, home.sort)
+
+        // Library filter resets paging and pages within the filtered result.
+        vm.selectLibrary(1L)
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(60, home.visibleNotes.size)
+        assertEquals(70, home.totalCount)
+        assertTrue(home.hasMore)
+        vm.loadMore()
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(70, home.visibleNotes.size)
+        assertEquals(70, home.totalCount)
+        assertFalse(home.hasMore)
+        vm.selectLibrary(null)
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(60, home.visibleNotes.size)
+        assertEquals(150, home.totalCount)
+        assertTrue(home.hasMore)
+
+        // Applying a search resets paging; clearing it resets immediately.
+        vm.onQueryChange("Even")
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(60, home.visibleNotes.size)
+        assertEquals(75, home.totalCount)
+        assertTrue(home.hasMore)
+        vm.loadMore()
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(75, home.visibleNotes.size)
+        assertFalse(home.hasMore)
+        vm.onQueryChange("")
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(60, home.visibleNotes.size)
+        assertEquals(150, home.totalCount)
+        assertTrue(home.hasMore)
+
+        // Pinned filter narrows the total and paging resets when it is lifted.
+        vm.onTogglePinnedFilter()
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(10, home.visibleNotes.size)
+        assertEquals(10, home.totalCount)
+        assertEquals(10, home.pinnedCount)
+        assertFalse(home.hasMore)
+        vm.onTogglePinnedFilter()
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(60, home.visibleNotes.size)
+        assertEquals(150, home.totalCount)
+
+        // Clearing filters and retrying the load both return to the first page.
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(120, observer.home!!.visibleNotes.size)
+        vm.onClearFilters()
+        advanceUntilIdle()
+        assertEquals(60, observer.home!!.visibleNotes.size)
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(120, observer.home!!.visibleNotes.size)
+        vm.retryHomeLoad()
+        advanceUntilIdle()
+        home = observer.home!!
+        assertEquals(60, home.visibleNotes.size)
+        assertEquals(150, home.totalCount)
+        assertTrue(home.hasMore)
+    }
 }

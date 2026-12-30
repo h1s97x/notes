@@ -213,6 +213,7 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     onMoveNoteToLibrary = viewModel::moveNoteToLibrary,
                     onMoveNoteToNewLibrary = viewModel::moveNoteToNewLibrary,
                     onRetryLoad = viewModel::retryHomeLoad,
+                    onLoadMore = viewModel::loadMore,
                 )
             }
         }

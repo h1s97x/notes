@@ -18,12 +18,16 @@ class NoteRepository(
     // Runs the block atomically in production (Room transaction); tests pass their own runner.
     private val transaction: suspend (suspend () -> Unit) -> Unit = { block -> block() },
 ) : NotesStore {
+    private val activeCache = NoteDecodeCache()
+    private val trashCache = NoteDecodeCache()
+    private val allCache = NoteDecodeCache()
+
     override val notes: Flow<List<Note>> = dao.observeActive().map { entities ->
-        NoteSorter.sorted(entities.map { it.toDomain() })
+        NoteSorter.sorted(activeCache.decode(entities))
     }
 
     override val trash: Flow<List<Note>> = dao.observeTrash().map { entities ->
-        entities.map { it.toDomain() }
+        trashCache.decode(entities)
     }
 
     override val libraries: Flow<List<Library>> = libraryDao.observeAll().map { entities ->
@@ -84,7 +88,7 @@ class NoteRepository(
         }
     }
 
-    override suspend fun allNotes(): List<Note> = dao.findAll().map { it.toDomain() }
+    override suspend fun allNotes(): List<Note> = allCache.decode(dao.findAll())
 
     override suspend fun allLibraries(): List<Library> = libraryDao.getAll().map { it.toDomain() }
 

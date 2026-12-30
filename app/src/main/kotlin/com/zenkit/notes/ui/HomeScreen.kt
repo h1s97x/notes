@@ -129,6 +129,7 @@ fun HomeScreen(
     onMoveNoteToLibrary: (Note, Long?) -> Unit,
     onMoveNoteToNewLibrary: (Note, String) -> Unit,
     onRetryLoad: () -> Unit,
+    onLoadMore: () -> Unit,
 ) {
     val palette = LocalNotesPalette.current
     val zone = remember { ZoneId.systemDefault() }
@@ -333,6 +334,26 @@ fun HomeScreen(
                                 onRemoveFromLibrary = { onMoveNoteToLibrary(note, null) },
                                 onMoveToTrash = { pendingDeleteId = note.id },
                             )
+                        }
+                    }
+                    if (state.hasMore) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "load-more") {
+                            // Composing this footer means the grid scrolled close to the end of the
+                            // loaded pages; request the next page once. The key keeps the effect from
+                            // restarting for the same footer while a new page renders.
+                            LaunchedEffect(Unit) { onLoadMore() }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.home_loading_more),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.muted,
+                                )
+                            }
                         }
                     }
                 }
@@ -793,11 +814,11 @@ private fun SectionHeader(
         library != null -> stringResource(R.string.section_library_notes, library.name)
         else -> stringResource(R.string.section_all_notes)
     }
-    val pinnedCount = state.visibleNotes.count { it.pinned }
+    val pinnedCount = state.pinnedCount
     val countText = if (pinnedCount > 0) {
-        stringResource(R.string.section_count_pinned, state.visibleNotes.size, pinnedCount)
+        stringResource(R.string.section_count_pinned, state.totalCount, pinnedCount)
     } else {
-        stringResource(R.string.section_count, state.visibleNotes.size)
+        stringResource(R.string.section_count, state.totalCount)
     }
     val density = LocalDensity.current
     val offsetY = with(density) { 30.dp.roundToPx() }

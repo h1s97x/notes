@@ -23,7 +23,10 @@ import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Loaded
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteDraftPolicy
+import com.zenkit.notes.domain.NotePage
+import com.zenkit.notes.domain.NotePaging
 import com.zenkit.notes.domain.NoteSearch
+import com.zenkit.notes.domain.NoteSearchIndex
 import com.zenkit.notes.domain.NoteSort
 import com.zenkit.notes.domain.NoteSorter
 import com.zenkit.notes.domain.NotesSettings
@@ -67,7 +70,14 @@ enum class InlineFlag { BOLD, ITALIC, UNDERLINE, STRIKE }
 
 data class HomeUiState(
     val notes: List<Note> = emptyList(),
+    /** Notes of the loaded pages matching the current filters. */
     val visibleNotes: List<Note> = emptyList(),
+    /** Total number of notes matching the current filters (may exceed [visibleNotes]). */
+    val totalCount: Int = 0,
+    /** Pinned notes among all matching notes, so the header stays right before every page loads. */
+    val pinnedCount: Int = 0,
+    /** True while more matching notes can be revealed by scrolling to the end of the list. */
+    val hasMore: Boolean = false,
     val allTags: List<String> = emptyList(),
     val libraries: List<Library> = emptyList(),
     val libraryCounts: Map<Long, Int> = emptyMap(),
@@ -228,8 +238,16 @@ class NotesViewModel(
         FilterValues(tag, library, pinned, layoutMode, sort)
     }
 
+    /** Number of loaded pages of [NotePaging.PAGE_SIZE]; reset whenever the result set changes. */
+    private val loadedPages = MutableStateFlow(1)
+    private val filterWithPage = combine(filterFlow, loadedPages) { f, pages -> f to pages }
+
+    /** Full-text index reused across emissions; rebuilds entries only for notes that changed. */
+    private val searchIndex = NoteSearchIndex()
+
     private data class FilteredNotes(
-        val visibleNotes: List<Note>,
+        val allNotes: List<Note>,
+        val page: NotePage,
         val tags: List<String>,
         val effectiveTag: String?,
         val effectiveLibraryId: Long?,
@@ -254,8 +272,9 @@ class NotesViewModel(
         notesFlow,
         librariesFlow,
         appliedQuery,
-        filterFlow,
-    ) { notesLoaded, librariesLoaded, applied, f ->
+        filterWithPage,
+    ) { notesLoaded, librariesLoaded, applied, filterAndPage ->
+        val (f, pages) = filterAndPage
         val notes = notesLoaded.value
         val libraries = librariesLoaded.value
         val tags = notes
@@ -264,11 +283,13 @@ class NotesViewModel(
             .sortedBy { it.lowercase(Locale.ROOT) }
         val effectiveTag = f.tag?.takeIf { selected -> tags.any { it.equals(selected, ignoreCase = true) } }
         val effectiveLibraryId = f.libraryId?.takeIf { id -> libraries.any { it.id == id } }
+        val all = NoteSorter.sorted(
+            searchIndex.filter(notes, applied, effectiveTag, effectiveLibraryId, f.onlyPinned),
+            f.sort,
+        )
         FilteredNotes(
-            visibleNotes = NoteSorter.sorted(
-                NoteSearch.filter(notes, applied, effectiveTag, effectiveLibraryId, f.onlyPinned),
-                f.sort,
-            ),
+            allNotes = all,
+            page = NotePaging.page(all, pages),
             tags = tags,
             effectiveTag = effectiveTag,
             effectiveLibraryId = effectiveLibraryId,
@@ -289,7 +310,10 @@ class NotesViewModel(
         val notes = notesLoaded.value
         HomeUiState(
             notes = notes,
-            visibleNotes = filtered.visibleNotes,
+            visibleNotes = filtered.page.notes,
+            totalCount = filtered.page.total,
+            pinnedCount = filtered.allNotes.count { it.pinned },
+            hasMore = filtered.page.hasMore,
             allTags = filtered.tags,
             libraries = librariesLoaded.value,
             libraryCounts = notes.mapNotNull { it.libraryId }.groupingBy { it }.eachCount(),
@@ -388,6 +412,16 @@ class NotesViewModel(
         _screen.value = AppScreen.SETTINGS
     }
 
+    private fun resetPaging() {
+        loadedPages.value = 1
+    }
+
+    /** Reveals the next page of home notes when the list is scrolled near its end. */
+    fun loadMore() {
+        if (!homeState.value.hasMore) return
+        if (loadedPages.value < Int.MAX_VALUE) loadedPages.value += 1
+    }
+
     fun onQueryChange(value: String) {
         val next = NoteSearch.limitQuery(value)
         val current = queryState.value
@@ -397,11 +431,14 @@ class NotesViewModel(
         if (next.isBlank()) {
             // Clearing the search box applies immediately so the full list comes back at once.
             queryState.value = queryState.value.copy(applied = next)
+            resetPaging()
             return
         }
         queryDebounceJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
+            val previous = queryState.value.applied
             queryState.value = queryState.value.copy(applied = next)
+            if (next != previous) resetPaging()
         }
     }
 
@@ -411,6 +448,7 @@ class NotesViewModel(
             tag.equals(selectedTag.value, ignoreCase = true) -> null
             else -> tag
         }
+        resetPaging()
     }
 
     fun onLibrarySelected(libraryId: Long?) {
@@ -419,19 +457,23 @@ class NotesViewModel(
             libraryId == selectedLibraryId.value -> null
             else -> libraryId
         }
+        resetPaging()
     }
 
     /** Explicitly switches to a library (or all notes when null), without toggling. */
     fun selectLibrary(libraryId: Long?) {
         selectedLibraryId.value = libraryId
+        resetPaging()
     }
 
     fun onSortSelected(sort: NoteSort) {
         sortMode.value = sort
+        resetPaging()
     }
 
     fun onTogglePinnedFilter() {
         onlyPinned.value = !onlyPinned.value
+        resetPaging()
     }
 
     fun onClearFilters() {
@@ -440,6 +482,7 @@ class NotesViewModel(
         selectedTag.value = null
         selectedLibraryId.value = null
         onlyPinned.value = false
+        resetPaging()
     }
 
     fun onLayoutToggle() {
@@ -448,6 +491,7 @@ class NotesViewModel(
 
     /** Re-subscribes the home and trash storage flows after a read failure. */
     fun retryHomeLoad() {
+        resetPaging()
         homeReload.value += 1
     }
 

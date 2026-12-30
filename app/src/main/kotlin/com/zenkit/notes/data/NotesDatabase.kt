@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.zenkit.notes.domain.BlockCodec
 
-@Database(entities = [NoteEntity::class, LibraryEntity::class], version = 2, exportSchema = false)
+@Database(entities = [NoteEntity::class, LibraryEntity::class], version = 3, exportSchema = false)
 abstract class NotesDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun libraryDao(): LibraryDao
@@ -44,12 +44,22 @@ abstract class NotesDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v3 adds the archive marker. Existing rows stay active because the new column is NULL,
+         * so upgrading never hides a note the user can still see today.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN archivedAt INTEGER")
+            }
+        }
+
         fun build(context: Context): NotesDatabase = Room.databaseBuilder(
             context.applicationContext,
             NotesDatabase::class.java,
             "notes.db",
         )
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
     }
 }

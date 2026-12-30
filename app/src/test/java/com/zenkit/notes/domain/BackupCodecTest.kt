@@ -52,6 +52,23 @@ class BackupCodecTest {
     }
 
     @Test
+    fun `archive marker survives a round trip and stays absent in older backups`() {
+        val notes = listOf(
+            Note(id = 1, title = "已归档", blocks = listOf(Block(id = 1, text = "内容")), archivedAt = 800),
+            Note(id = 2, title = "正常", blocks = listOf(Block(id = 1, text = "内容"))),
+        )
+
+        val decoded = BackupCodec.decode(BackupCodec.encode(emptyList(), notes, exportedAt = 1))
+
+        assertEquals(800L, decoded!!.notes[0].archivedAt)
+        assertTrue(decoded.notes[0].isArchived)
+        assertNull(decoded.notes[1].archivedAt)
+        // Backups written before archiving existed simply lack the key.
+        val legacy = BackupCodec.decode("{\"app\":\"zenkit-notes\",\"notes\":[{\"title\":\"旧备份\",\"blocks\":\"[]\"}]}")
+        assertNull(legacy!!.notes.single().archivedAt)
+    }
+
+    @Test
     fun `invalid or foreign backups are rejected`() {
         assertNull(BackupCodec.decode("not json"))
         assertNull(BackupCodec.decode("{\"app\":\"other\"}"))

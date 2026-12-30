@@ -10,7 +10,10 @@ data class BackupPayload(
 )
 
 object BackupCodec {
-    /** Version 2 adds the embedded `images` object; version 1 backups stay readable. */
+    /**
+     * Version 2 adds the embedded `images` object; version 1 backups stay readable. Fields added
+     * later (`archivedAt`) are optional, so older readers simply ignore them.
+     */
     const val VERSION = 2
 
     /** Largest single image written into or read from a backup. */
@@ -71,6 +74,7 @@ object BackupCodec {
                         "createdAt" to note.createdAt,
                         "updatedAt" to note.updatedAt,
                         "deletedAt" to note.deletedAt,
+                        "archivedAt" to note.archivedAt,
                     )
                 },
                 "images" to encodedImages,
@@ -115,6 +119,7 @@ object BackupCodec {
                 createdAt = obj.long("createdAt"),
                 updatedAt = obj.long("updatedAt"),
                 deletedAt = (obj["deletedAt"] as? Number)?.toLong(),
+                archivedAt = (obj["archivedAt"] as? Number)?.toLong(),
             )
         }
         return BackupPayload(

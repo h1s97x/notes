@@ -121,16 +121,20 @@ class FakeContentResolver : ContentResolver(null)
 class FakeNotesStore : NotesStore {
     val notesState = MutableStateFlow<List<Note>>(emptyList())
     val trashState = MutableStateFlow<List<Note>>(emptyList())
+    val archivedState = MutableStateFlow<List<Note>>(emptyList())
     val librariesState = MutableStateFlow<List<Library>>(emptyList())
 
     var failNotesFlow = false
     var failTrashFlow = false
+    var failArchiveFlow = false
     var failFind = false
     var failSave = false
     var failDelete = false
     var failMoveToTrash = false
     var failRestore = false
     var failEmptyTrash = false
+    var failArchive = false
+    var failUnarchive = false
     var failSaveLibrary = false
     var failRenameLibrary = false
     var failDeleteLibrary = false
@@ -147,6 +151,8 @@ class FakeNotesStore : NotesStore {
     val deletedIds = mutableListOf<Long>()
     val trashed = mutableListOf<Pair<Long, Long>>()
     val restoredIds = mutableListOf<Long>()
+    val archiveCalls = mutableListOf<Pair<Long, Long>>()
+    val unarchivedIds = mutableListOf<Long>()
     var emptyTrashCalls = 0
     val savedLibraries = mutableListOf<String>()
     val renamedLibraries = mutableListOf<Pair<Long, String>>()
@@ -163,6 +169,11 @@ class FakeNotesStore : NotesStore {
         trashState.collect { emit(it) }
     }
 
+    override val archived: Flow<List<Note>> get() = flow {
+        if (failArchiveFlow) throw IllegalStateException("archive query failed")
+        archivedState.collect { emit(it) }
+    }
+
     override val libraries: Flow<List<Library>> get() = flow {
         if (failNotesFlow) throw IllegalStateException("libraries query failed")
         librariesState.collect { emit(it) }
@@ -171,10 +182,13 @@ class FakeNotesStore : NotesStore {
     fun seedNote(note: Note): Note {
         val id = if (note.id == 0L) nextNoteId++ else note.id
         val stored = note.copy(id = id)
-        if (stored.deletedAt != null) {
-            trashState.value = trashState.value.filterNot { it.id == id } + stored
-        } else {
-            notesState.value = notesState.value.filterNot { it.id == id } + stored
+        notesState.value = notesState.value.filterNot { it.id == id }
+        trashState.value = trashState.value.filterNot { it.id == id }
+        archivedState.value = archivedState.value.filterNot { it.id == id }
+        when {
+            stored.deletedAt != null -> trashState.value = trashState.value + stored
+            stored.archivedAt != null -> archivedState.value = archivedState.value + stored
+            else -> notesState.value = notesState.value + stored
         }
         return stored
     }
@@ -189,6 +203,7 @@ class FakeNotesStore : NotesStore {
     override suspend fun findById(id: Long): Note? {
         if (failFind) throw IllegalStateException("find failed")
         return notesState.value.firstOrNull { it.id == id }
+            ?: archivedState.value.firstOrNull { it.id == id }
             ?: trashState.value.firstOrNull { it.id == id }
     }
 
@@ -197,8 +212,14 @@ class FakeNotesStore : NotesStore {
         val id = if (note.id == 0L) nextNoteId++ else note.id
         val stored = note.copy(id = id)
         savedNotes += stored
-        notesState.value = notesState.value.filterNot { it.id == id } + stored
+        notesState.value = notesState.value.filterNot { it.id == id }
         trashState.value = trashState.value.filterNot { it.id == id }
+        archivedState.value = archivedState.value.filterNot { it.id == id }
+        when {
+            stored.deletedAt != null -> trashState.value = trashState.value + stored
+            stored.archivedAt != null -> archivedState.value = archivedState.value + stored
+            else -> notesState.value = notesState.value + stored
+        }
         return stored
     }
 
@@ -207,14 +228,17 @@ class FakeNotesStore : NotesStore {
         deletedIds += id
         notesState.value = notesState.value.filterNot { it.id == id }
         trashState.value = trashState.value.filterNot { it.id == id }
+        archivedState.value = archivedState.value.filterNot { it.id == id }
     }
 
     override suspend fun moveToTrash(id: Long, at: Long) {
         if (failMoveToTrash) throw IllegalStateException("moveToTrash failed")
         trashed += id to at
         val found = notesState.value.firstOrNull { it.id == id }
+            ?: archivedState.value.firstOrNull { it.id == id }
         if (found != null) {
             notesState.value = notesState.value.filterNot { it.id == id }
+            archivedState.value = archivedState.value.filterNot { it.id == id }
             trashState.value = trashState.value.filterNot { it.id == id } + found.copy(deletedAt = at)
         }
     }
@@ -225,7 +249,8 @@ class FakeNotesStore : NotesStore {
         val found = trashState.value.firstOrNull { it.id == id }
         if (found != null) {
             trashState.value = trashState.value.filterNot { it.id == id }
-            notesState.value = notesState.value.filterNot { it.id == id } + found.copy(deletedAt = null)
+            notesState.value = notesState.value.filterNot { it.id == id } +
+                found.copy(deletedAt = null, archivedAt = null)
         }
     }
 
@@ -233,6 +258,22 @@ class FakeNotesStore : NotesStore {
         if (failEmptyTrash) throw IllegalStateException("emptyTrash failed")
         emptyTrashCalls++
         trashState.value = emptyList()
+    }
+
+    override suspend fun archive(id: Long, at: Long) {
+        if (failArchive) throw IllegalStateException("archive failed")
+        archiveCalls += id to at
+        val found = notesState.value.firstOrNull { it.id == id } ?: return
+        notesState.value = notesState.value.filterNot { it.id == id }
+        archivedState.value = archivedState.value.filterNot { it.id == id } + found.copy(archivedAt = at)
+    }
+
+    override suspend fun unarchive(id: Long) {
+        if (failUnarchive) throw IllegalStateException("unarchive failed")
+        unarchivedIds += id
+        val found = archivedState.value.firstOrNull { it.id == id } ?: return
+        archivedState.value = archivedState.value.filterNot { it.id == id }
+        notesState.value = notesState.value.filterNot { it.id == id } + found.copy(archivedAt = null)
     }
 
     override suspend fun saveLibrary(name: String): Library {
@@ -259,7 +300,7 @@ class FakeNotesStore : NotesStore {
 
     override suspend fun allNotes(): List<Note> {
         if (failAllNotes) throw IllegalStateException("allNotes failed")
-        return (notesState.value + trashState.value).distinctBy { it.id }
+        return (notesState.value + archivedState.value + trashState.value).distinctBy { it.id }
     }
 
     override suspend fun allLibraries(): List<Library> {

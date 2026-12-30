@@ -20,7 +20,8 @@ private class FakeNoteDao : NoteDao {
     var failOnUpsertTitle: String? = null
     private var nextId = 1L
 
-    override fun observeActive(): Flow<List<NoteEntity>> = flow { emit(rows.filter { it.deletedAt == null }) }
+    override fun observeActive(): Flow<List<NoteEntity>> = flow { emit(rows.filter { it.deletedAt == null && it.archivedAt == null }) }
+    override fun observeArchived(): Flow<List<NoteEntity>> = flow { emit(rows.filter { it.deletedAt == null && it.archivedAt != null }) }
     override fun observeTrash(): Flow<List<NoteEntity>> = flow { emit(rows.filter { it.deletedAt != null }) }
     override suspend fun findAll(): List<NoteEntity> = rows.toList()
     override suspend fun findById(id: Long): NoteEntity? = rows.firstOrNull { it.id == id }
@@ -44,7 +45,15 @@ private class FakeNoteDao : NoteDao {
     }
 
     override suspend fun restore(id: Long) {
-        replace(id) { it.copy(deletedAt = null) }
+        replace(id) { it.copy(deletedAt = null, archivedAt = null) }
+    }
+
+    override suspend fun archive(id: Long, archivedAt: Long) {
+        replace(id) { if (it.deletedAt == null && it.archivedAt == null) it.copy(archivedAt = archivedAt) else it }
+    }
+
+    override suspend fun unarchive(id: Long) {
+        replace(id) { if (it.deletedAt == null) it.copy(archivedAt = null) else it }
     }
 
     override suspend fun purgeTrash() {
@@ -536,5 +545,62 @@ class NoteRepositoryImportTest {
         assertEquals(work.id, byTitle.getValue("归入第一个").libraryId)
         assertEquals(work.id, byTitle.getValue("归入同名库").libraryId)
         assertEquals(life.id, byTitle.getValue("另一个库").libraryId)
+    }
+
+    @Test
+    fun `archiving hides a note from the active list and unarchiving brings it back`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L })
+        val saved = repository.save(note("归档我"))
+
+        repository.archive(saved.id, 500L)
+        assertTrue(repository.notes.first().isEmpty())
+        val archived = repository.archived.first()
+        assertEquals(listOf(saved.id), archived.map { it.id })
+        assertEquals(500L, archived.single().archivedAt)
+        assertTrue(archived.single().isArchived)
+
+        repository.unarchive(saved.id)
+        assertEquals(listOf(saved.id), repository.notes.first().map { it.id })
+        assertTrue(repository.archived.first().isEmpty())
+        assertNull(repository.notes.first().single().archivedAt)
+    }
+
+    @Test
+    fun `trashing an archived note and restoring it clears the archive marker`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L })
+        val saved = repository.save(note("先归档再删除"))
+        repository.archive(saved.id, 500L)
+
+        repository.moveToTrash(saved.id, 900L)
+        assertTrue(repository.archived.first().isEmpty())
+        assertEquals(listOf(saved.id), repository.trash.first().map { it.id })
+
+        repository.restore(saved.id)
+        val restored = repository.notes.first().single()
+        assertEquals(saved.id, restored.id)
+        assertNull(restored.archivedAt)
+        assertNull(restored.deletedAt)
+    }
+
+    @Test
+    fun `import keeps the archive marker of backed up notes`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L })
+
+        val summary = repository.importBackup(
+            BackupPayload(
+                libraries = emptyList(),
+                notes = listOf(note("已归档").copy(archivedAt = 42L), note("正常")),
+            ),
+        )
+
+        assertEquals(2, summary.importedNotes)
+        assertEquals(listOf(42L), repository.archived.first().map { it.archivedAt })
+        assertEquals(listOf("正常"), repository.notes.first().map { it.title })
     }
 }

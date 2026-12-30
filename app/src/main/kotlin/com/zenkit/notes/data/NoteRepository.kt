@@ -20,6 +20,7 @@ class NoteRepository(
 ) : NotesStore {
     private val activeCache = NoteDecodeCache()
     private val trashCache = NoteDecodeCache()
+    private val archiveCache = NoteDecodeCache()
     private val allCache = NoteDecodeCache()
 
     override val notes: Flow<List<Note>> = dao.observeActive().map { entities ->
@@ -28,6 +29,10 @@ class NoteRepository(
 
     override val trash: Flow<List<Note>> = dao.observeTrash().map { entities ->
         trashCache.decode(entities)
+    }
+
+    override val archived: Flow<List<Note>> = dao.observeArchived().map { entities ->
+        archiveCache.decode(entities)
     }
 
     override val libraries: Flow<List<Library>> = libraryDao.observeAll().map { entities ->
@@ -55,6 +60,14 @@ class NoteRepository(
 
     override suspend fun emptyTrash() {
         dao.purgeTrash()
+    }
+
+    override suspend fun archive(id: Long, at: Long) {
+        dao.archive(id, at)
+    }
+
+    override suspend fun unarchive(id: Long) {
+        dao.unarchive(id)
     }
 
     override suspend fun saveLibrary(name: String): Library {
@@ -151,6 +164,7 @@ class NoteRepository(
                 createdAt = createdAt,
                 updatedAt = updatedAt,
                 deletedAt = note.deletedAt,
+                archivedAt = note.archivedAt,
             )
             dao.upsert(copyNote.toEntity())
             importedNotes++

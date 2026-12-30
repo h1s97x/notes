@@ -19,6 +19,7 @@ data class NoteEntity(
     @ColumnInfo(defaultValue = "") val blocks: String = "",
     val libraryId: Long? = null,
     val deletedAt: Long? = null,
+    val archivedAt: Long? = null,
 )
 
 internal fun NoteEntity.toDomain(): Note {
@@ -39,6 +40,7 @@ internal fun NoteEntity.toDomain(): Note {
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        archivedAt = archivedAt,
     )
 }
 
@@ -53,4 +55,5 @@ internal fun Note.toEntity(): NoteEntity = NoteEntity(
     blocks = BlockCodec.encode(blocks),
     libraryId = libraryId,
     deletedAt = deletedAt,
+    archivedAt = archivedAt,
 )

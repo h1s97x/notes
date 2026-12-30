@@ -36,8 +36,7 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
     val homeState by viewModel.homeState.collectAsStateWithLifecycle()
     val trashState by viewModel.trashState.collectAsStateWithLifecycle()
     val trashLoadFailed by viewModel.trashLoadFailed.collectAsStateWithLifecycle()
-    val archiveState by viewModel.archiveState.collectAsStateWithLifecycle()
-    val archiveLoadFailed by viewModel.archiveLoadFailed.collectAsStateWithLifecycle()
+    val archiveState by viewModel.archiveUiState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -184,10 +183,13 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     onRetry = viewModel::retryHomeLoad,
                 )
                 AppScreen.ARCHIVE -> ArchiveScreen(
-                    notes = archiveState,
-                    loadFailed = archiveLoadFailed,
+                    state = archiveState,
                     snackbarHostState = snackbarHostState,
                     onBack = viewModel::openHome,
+                    onQueryChange = viewModel::onArchiveQueryChange,
+                    onTimeFilterSelected = viewModel::onArchiveTimeFilterSelected,
+                    onSortSelected = viewModel::onArchiveSortSelected,
+                    onClearFilters = viewModel::onArchiveClearFilters,
                     onUnarchive = viewModel::unarchiveNote,
                     onMoveToTrash = viewModel::moveNoteToTrash,
                     onRetry = viewModel::retryHomeLoad,

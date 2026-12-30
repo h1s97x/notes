@@ -80,6 +80,13 @@ abstract class NotesViewModelTestSupport {
         return observer
     }
 
+    protected fun TestScope.observeArchive(vm: NotesViewModel): ArchiveObserver {
+        val observer = ArchiveObserver()
+        backgroundScope.launch(dispatcher) { vm.archiveUiState.collect { observer.state = it } }
+        advanceUntilIdle()
+        return observer
+    }
+
     protected fun awaitTrue(timeoutMs: Long = 5_000L, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!condition()) {
@@ -116,5 +123,9 @@ abstract class NotesViewModelTestSupport {
         var home: HomeUiState? = null
         var trash: List<Note>? = null
         var trashFailed: Boolean? = null
+    }
+
+    class ArchiveObserver {
+        var state: ArchiveUiState? = null
     }
 }

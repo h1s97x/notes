@@ -1,11 +1,19 @@
 package com.zenkit.notes.ui
 
+import com.zenkit.notes.domain.ArchiveSort
+import com.zenkit.notes.domain.NoteTimeFilter
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class NotesViewModelArchiveTest : NotesViewModelTestSupport() {
 
     @Test
@@ -83,5 +91,105 @@ class NotesViewModelArchiveTest : NotesViewModelTestSupport() {
         assertEquals(40L, store.savedNotes.last().archivedAt)
         assertEquals(listOf(4L), store.archivedState.value.map { it.id })
         assertTrue(store.notesState.value.isEmpty())
+    }
+
+    @Test
+    fun archiveSupportsSearchTimeFilterSortAndClear() = runTest(dispatcher) {
+        val dayStart = LocalDate.of(2026, 12, 31)
+            .atStartOfDay(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        val hour = 3_600_000L
+        now = dayStart + 12 * hour
+        store.seedNote(
+            note(
+                id = 1,
+                title = "Kotlin 指南",
+                updatedAt = dayStart + 6 * hour,
+                blocks = listOf(block(11, "协程与 Flow")),
+            ).copy(tags = listOf("work"), archivedAt = 100),
+        )
+        store.seedNote(
+            note(
+                id = 2,
+                title = "购物清单",
+                updatedAt = dayStart - 10 * 24 * hour,
+                blocks = listOf(block(21, "牛奶和面包")),
+            ).copy(tags = listOf("home"), archivedAt = 300),
+        )
+        store.seedNote(
+            note(
+                id = 3,
+                title = "Alpha",
+                updatedAt = dayStart + 2 * hour,
+                blocks = listOf(block(31, "kotlin notes")),
+            ).copy(tags = listOf("Study"), archivedAt = 200),
+        )
+        val vm = createVm()
+        val observer = observeArchive(vm)
+
+        val initial = observer.state!!
+        assertEquals(3, initial.totalCount)
+        assertEquals(listOf(2L, 3L, 1L), initial.notes.map { it.id })
+        assertFalse(initial.isFiltering)
+        assertFalse(initial.loadFailed)
+
+        vm.onArchiveQueryChange("kotlin")
+        advanceUntilIdle()
+        assertEquals(listOf(3L, 1L), observer.state!!.notes.map { it.id })
+        assertTrue(observer.state!!.isFiltering)
+        vm.onArchiveQueryChange("#work")
+        advanceUntilIdle()
+        assertEquals(listOf(1L), observer.state!!.notes.map { it.id })
+        vm.onArchiveQueryChange("missing")
+        advanceUntilIdle()
+        assertTrue(observer.state!!.notes.isEmpty())
+        assertEquals(3, observer.state!!.totalCount)
+        vm.onArchiveQueryChange("")
+        advanceUntilIdle()
+
+        vm.onArchiveSortSelected(ArchiveSort.TITLE)
+        advanceUntilIdle()
+        assertEquals(listOf(3L, 1L, 2L), observer.state!!.notes.map { it.id })
+        vm.onArchiveSortSelected(ArchiveSort.UPDATED)
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 3L, 2L), observer.state!!.notes.map { it.id })
+
+        vm.onArchiveTimeFilterSelected(NoteTimeFilter.TODAY)
+        advanceUntilIdle()
+        assertEquals(NoteTimeFilter.TODAY, observer.state!!.timeFilter)
+        assertEquals(listOf(1L, 3L), observer.state!!.notes.map { it.id })
+        vm.onArchiveTimeFilterSelected(NoteTimeFilter.LAST_7_DAYS)
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 3L), observer.state!!.notes.map { it.id })
+        vm.onArchiveTimeFilterSelected(NoteTimeFilter.LAST_7_DAYS)
+        advanceUntilIdle()
+        assertEquals(NoteTimeFilter.ALL, observer.state!!.timeFilter)
+
+        vm.onArchiveQueryChange("alpha")
+        advanceUntilIdle()
+        assertEquals(listOf(3L), observer.state!!.notes.map { it.id })
+        vm.onArchiveClearFilters()
+        advanceUntilIdle()
+        assertEquals("", observer.state!!.query)
+        assertEquals(NoteTimeFilter.ALL, observer.state!!.timeFilter)
+        assertFalse(observer.state!!.isFiltering)
+        assertEquals(3, observer.state!!.notes.size)
+    }
+
+    @Test
+    fun archiveLoadFailureRecoversAfterRetry() = runTest(dispatcher) {
+        store.seedNote(note(id = 1, title = "归档").copy(archivedAt = 40))
+        store.failArchiveFlow = true
+        val vm = createVm()
+        val observer = observeArchive(vm)
+        assertTrue(observer.state!!.loadFailed)
+        assertTrue(observer.state!!.notes.isEmpty())
+
+        store.failArchiveFlow = false
+        vm.retryHomeLoad()
+        advanceUntilIdle()
+        assertFalse(observer.state!!.loadFailed)
+        assertEquals(listOf(1L), observer.state!!.notes.map { it.id })
     }
 }

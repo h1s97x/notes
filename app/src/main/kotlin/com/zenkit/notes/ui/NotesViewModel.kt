@@ -12,6 +12,8 @@ import com.zenkit.notes.data.NotePageResult
 import com.zenkit.notes.data.NoteQuery
 import com.zenkit.notes.data.NotesStore
 import com.zenkit.notes.data.SettingsStore
+import com.zenkit.notes.domain.ArchiveFilter
+import com.zenkit.notes.domain.ArchiveSort
 import com.zenkit.notes.domain.BackupCodec
 import com.zenkit.notes.domain.Block
 import com.zenkit.notes.domain.BlockEditResult
@@ -104,6 +106,20 @@ data class HomeUiState(
             (if (timeFilter != NoteTimeFilter.ALL) 1 else 0)
     val selectedLibrary: Library?
         get() = libraries.firstOrNull { it.id == selectedLibraryId }
+}
+
+data class ArchiveUiState(
+    /** Archived notes after applying the current search, time range and sort order. */
+    val notes: List<Note> = emptyList(),
+    /** Total archived notes regardless of filters. */
+    val totalCount: Int = 0,
+    val query: String = "",
+    val timeFilter: NoteTimeFilter = NoteTimeFilter.ALL,
+    val sort: ArchiveSort = ArchiveSort.ARCHIVED,
+    val loadFailed: Boolean = false,
+) {
+    val isFiltering: Boolean
+        get() = query.isNotBlank() || timeFilter != NoteTimeFilter.ALL
 }
 
 data class BlockSelection(
@@ -400,26 +416,37 @@ class NotesViewModel(
             initialValue = false,
         )
 
-    val archiveState: StateFlow<List<Note>> = archivedFlow
-        .map { it.value }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
-        )
+    private data class ArchiveQueryState(
+        val query: String = "",
+        val timeFilter: NoteTimeFilter = NoteTimeFilter.ALL,
+        val sort: ArchiveSort = ArchiveSort.ARCHIVED,
+    )
 
-    /** True when the archive list could not be read; the archive screen then offers a retry. */
-    val archiveLoadFailed: StateFlow<Boolean> = archivedFlow
-        .map { it.failed }
-        .distinctUntilChanged()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = false,
+    private val archiveQueryState = MutableStateFlow(ArchiveQueryState())
+
+    val archiveUiState: StateFlow<ArchiveUiState> = combine(archivedFlow, archiveQueryState) { loaded, controls ->
+        ArchiveUiState(
+            notes = ArchiveFilter.filter(
+                notes = loaded.value,
+                query = controls.query,
+                sinceMillis = controls.timeFilter.sinceMillis(clock()),
+                sort = controls.sort,
+            ),
+            totalCount = loaded.value.size,
+            query = controls.query,
+            timeFilter = controls.timeFilter,
+            sort = controls.sort,
+            loadFailed = loaded.failed,
         )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ArchiveUiState(),
+    )
 
     val settings: StateFlow<NotesSettings> = settingsStore.settings
     val recentSlash: StateFlow<List<String>> = settingsStore.recentSlash
+    val recentSearches: StateFlow<List<String>> = settingsStore.recentSearches
 
     private val _screen = MutableStateFlow(AppScreen.HOME)
     val screen: StateFlow<AppScreen> = _screen.asStateFlow()
@@ -566,6 +593,33 @@ class NotesViewModel(
 
     fun onLayoutToggle() {
         layout.value = if (layout.value == HomeLayout.LIST) HomeLayout.GRID else HomeLayout.LIST
+    }
+
+    // ---- Archive filters ----
+
+    fun onArchiveQueryChange(value: String) {
+        val next = NoteSearch.limitQuery(value)
+        val current = archiveQueryState.value
+        if (current.query == next) return
+        archiveQueryState.value = current.copy(query = next)
+    }
+
+    /** Picks a time range; tapping the active range again returns to "any time". */
+    fun onArchiveTimeFilterSelected(filter: NoteTimeFilter) {
+        val current = archiveQueryState.value
+        val next = if (filter == current.timeFilter) NoteTimeFilter.ALL else filter
+        archiveQueryState.value = current.copy(timeFilter = next)
+    }
+
+    fun onArchiveSortSelected(sort: ArchiveSort) {
+        val current = archiveQueryState.value
+        if (current.sort == sort) return
+        archiveQueryState.value = current.copy(sort = sort)
+    }
+
+    fun onArchiveClearFilters() {
+        val current = archiveQueryState.value
+        archiveQueryState.value = current.copy(query = "", timeFilter = NoteTimeFilter.ALL)
     }
 
     /** Re-subscribes the home, trash and archive storage flows after a read failure. */

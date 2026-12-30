@@ -12,17 +12,52 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private class FakeNoteDao : NoteDao {
     val rows = mutableListOf<NoteEntity>()
+    val ftsRows = mutableMapOf<Long, String>()
     var failOnUpsertTitle: String? = null
     private var nextId = 1L
 
     override fun observeActive(): Flow<List<NoteEntity>> = flow { emit(rows.filter { it.deletedAt == null && it.archivedAt == null }) }
     override fun observeArchived(): Flow<List<NoteEntity>> = flow { emit(rows.filter { it.deletedAt == null && it.archivedAt != null }) }
     override fun observeTrash(): Flow<List<NoteEntity>> = flow { emit(rows.filter { it.deletedAt != null }) }
+    override fun observeActiveMeta(): Flow<List<ActiveNoteMeta>> = flow {
+        emit(rows.filter { it.deletedAt == null && it.archivedAt == null }.map { ActiveNoteMeta(it.tags, it.libraryId) })
+    }
+
+    override fun observePageUpdated(libraryId: Long?, pinnedOnly: Int, since: Long?, tagNeedle: String?, limit: Int, offset: Int): Flow<List<NoteEntity>> =
+        flow { emit(emptyList()) }
+    override fun observePageCreated(libraryId: Long?, pinnedOnly: Int, since: Long?, tagNeedle: String?, limit: Int, offset: Int): Flow<List<NoteEntity>> =
+        flow { emit(emptyList()) }
+    override fun observePageTitle(libraryId: Long?, pinnedOnly: Int, since: Long?, tagNeedle: String?, limit: Int, offset: Int): Flow<List<NoteEntity>> =
+        flow { emit(emptyList()) }
+    override fun observePageUpdatedSearch(libraryId: Long?, pinnedOnly: Int, since: Long?, tagNeedle: String?, ftsMatch: String, limit: Int, offset: Int): Flow<List<NoteEntity>> =
+        flow { emit(emptyList()) }
+    override fun observePageCreatedSearch(libraryId: Long?, pinnedOnly: Int, since: Long?, tagNeedle: String?, ftsMatch: String, limit: Int, offset: Int): Flow<List<NoteEntity>> =
+        flow { emit(emptyList()) }
+    override fun observePageTitleSearch(libraryId: Long?, pinnedOnly: Int, since: Long?, tagNeedle: String?, ftsMatch: String, limit: Int, offset: Int): Flow<List<NoteEntity>> =
+        flow { emit(emptyList()) }
+    override fun observePageStats(libraryId: Long?, pinnedOnly: Int, since: Long?, tagNeedle: String?): Flow<NotePageStats> =
+        flow { emit(NotePageStats(0, 0)) }
+    override fun observePageStatsSearch(libraryId: Long?, pinnedOnly: Int, since: Long?, tagNeedle: String?, ftsMatch: String): Flow<NotePageStats> =
+        flow { emit(NotePageStats(0, 0)) }
+
+    override suspend fun insertFts(entity: NoteFtsEntity) {
+        ftsRows[entity.rowId] = entity.tokens
+    }
+
+    override suspend fun deleteFts(rowId: Long) {
+        ftsRows.remove(rowId)
+    }
+
+    override suspend fun deleteTrashedFts() {
+        val trashed = rows.filter { it.deletedAt != null }.map { it.id }.toSet()
+        ftsRows.keys.removeAll(trashed)
+    }
     override suspend fun findAll(): List<NoteEntity> = rows.toList()
     override suspend fun findById(id: Long): NoteEntity? = rows.firstOrNull { it.id == id }
 
@@ -109,6 +144,7 @@ private class TransactionRecorder(
         runs++
         val notes = noteDao.rows.toList()
         val libraries = libraryDao.rows.toList()
+        val fts = noteDao.ftsRows.toMap()
         try {
             block()
         } catch (error: Throwable) {
@@ -116,6 +152,8 @@ private class TransactionRecorder(
             noteDao.rows.addAll(notes)
             libraryDao.rows.clear()
             libraryDao.rows.addAll(libraries)
+            noteDao.ftsRows.clear()
+            noteDao.ftsRows.putAll(fts)
             throw error
         }
     }
@@ -394,18 +432,19 @@ class NoteRepositoryImportTest {
         val tx = TransactionRecorder(noteDao, libraryDao)
         val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L }, transaction = tx.runner)
         repository.save(note("库内便签", libraryId = 1L))
+        val baseline = tx.runs
 
         libraryDao.failOnDelete = true
         assertFailsWith<IllegalStateException> { repository.deleteLibrary(1L) }
 
-        assertEquals(1, tx.runs)
+        assertEquals(baseline + 1, tx.runs)
         // The membership update made before the failure is rolled back together with the delete.
         assertEquals(1L, repository.findById(1L)?.libraryId)
         assertEquals(listOf("工作"), libraryDao.rows.map { it.name })
 
         libraryDao.failOnDelete = false
         repository.deleteLibrary(1L)
-        assertEquals(2, tx.runs)
+        assertEquals(baseline + 2, tx.runs)
         assertNull(repository.findById(1L)?.libraryId)
         assertTrue(libraryDao.rows.isEmpty())
     }
@@ -602,5 +641,88 @@ class NoteRepositoryImportTest {
         assertEquals(2, summary.importedNotes)
         assertEquals(listOf(42L), repository.archived.first().map { it.archivedAt })
         assertEquals(listOf("正常"), repository.notes.first().map { it.title })
+    }
+
+    @Test
+    fun `save delete and emptyTrash keep the fts index in sync`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val tx = TransactionRecorder(noteDao, libraryDao)
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 1_000L }, transaction = tx.runner)
+
+        val first = repository.save(
+            Note(
+                title = "Kotlin Guide",
+                blocks = listOf(Block(id = 1L, text = "学习协程")),
+                tags = listOf("Study"),
+                createdAt = 10L,
+                updatedAt = 20L,
+            ),
+        )
+        assertEquals(setOf(first.id), noteDao.ftsRows.keys)
+        val firstTokens = noteDao.ftsRows.getValue(first.id)
+        assertTrue("kotlin" in firstTokens.split(' '))
+        assertTrue("协程" in firstTokens.split(' '))
+
+        // Updating the same note replaces its index row instead of duplicating tokens.
+        val updated = repository.save(first.copy(title = "Coroutines", tags = listOf("Work")))
+        assertEquals(first.id, updated.id)
+        assertEquals(1, noteDao.ftsRows.size)
+        val updatedTokens = noteDao.ftsRows.getValue(first.id)
+        assertFalse("kotlin" in updatedTokens.split(' '))
+        assertTrue("coroutines" in updatedTokens.split(' '))
+
+        val second = repository.save(note("临时便签"))
+        assertEquals(setOf(first.id, second.id), noteDao.ftsRows.keys)
+
+        // Trashing keeps the index for restore; emptying the trash removes the trashed row only.
+        repository.moveToTrash(second.id, at = 500L)
+        assertEquals(setOf(first.id, second.id), noteDao.ftsRows.keys)
+        repository.emptyTrash()
+        assertEquals(setOf(first.id), noteDao.ftsRows.keys)
+
+        repository.delete(first.id)
+        assertTrue(noteDao.ftsRows.isEmpty())
+        assertEquals(5, tx.runs)
+    }
+
+    @Test
+    fun `import indexes every imported note and failed imports roll back the index`() = runBlocking {
+        val noteDao = FakeNoteDao()
+        val libraryDao = FakeLibraryDao()
+        val tx = TransactionRecorder(noteDao, libraryDao)
+        val repository = NoteRepository(noteDao, libraryDao, clock = { 500L }, transaction = tx.runner)
+        val fresh = Note(
+            title = "导入便签",
+            blocks = listOf(Block(id = 1L, text = "备份正文")),
+            tags = listOf("归档"),
+            createdAt = 10L,
+            updatedAt = 20L,
+        )
+        val summary = repository.importBackup(
+            BackupPayload(libraries = emptyList(), notes = listOf(fresh)),
+        )
+        assertEquals(1, summary.importedNotes)
+        val imported = noteDao.rows.single()
+        val tokens = noteDao.ftsRows.getValue(imported.id).split(' ')
+        assertTrue("导入" in tokens)
+        assertTrue("便签" in tokens)
+        assertTrue("备份" in tokens)
+        assertTrue("正文" in tokens)
+        assertTrue(tokens.any { it.startsWith("tag") })
+
+        val failing = Note(
+            title = "写失败",
+            blocks = listOf(Block(id = 1L, text = "正文")),
+            createdAt = 30L,
+            updatedAt = 40L,
+        )
+        noteDao.failOnUpsertTitle = "写失败"
+        assertFailsWith<IllegalStateException> {
+            repository.importBackup(BackupPayload(libraries = emptyList(), notes = listOf(failing)))
+        }
+        // The earlier index row survives and no partial row was left behind.
+        assertEquals(1, noteDao.ftsRows.size)
+        assertTrue(imported.id in noteDao.ftsRows)
     }
 }

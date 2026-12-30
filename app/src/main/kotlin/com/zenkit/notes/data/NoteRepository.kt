@@ -7,9 +7,14 @@ import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteDraftPolicy
+import com.zenkit.notes.domain.NoteFts
+import com.zenkit.notes.domain.NoteSort
 import com.zenkit.notes.domain.NoteSorter
+import com.zenkit.notes.domain.TagCodec
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import java.util.Locale
 
 class NoteRepository(
     private val dao: NoteDao,
@@ -22,6 +27,7 @@ class NoteRepository(
     private val trashCache = NoteDecodeCache()
     private val archiveCache = NoteDecodeCache()
     private val allCache = NoteDecodeCache()
+    private val pageCache = NoteDecodeCache()
 
     override val notes: Flow<List<Note>> = dao.observeActive().map { entities ->
         NoteSorter.sorted(activeCache.decode(entities))
@@ -39,15 +45,81 @@ class NoteRepository(
         entities.map { it.toDomain() }
     }
 
+    override fun observeNotePage(query: NoteQuery): Flow<NotePageResult> {
+        val ftsMatch = NoteFts.matchExpression(query.search)
+        val pinnedOnly = if (query.onlyPinned) 1 else 0
+        val needle = tagNeedleFor(query.tag)
+        val entities = if (ftsMatch == null) {
+            when (query.sort) {
+                NoteSort.UPDATED -> dao.observePageUpdated(
+                    query.libraryId, pinnedOnly, query.since, needle, query.limit, query.offset,
+                )
+                NoteSort.CREATED -> dao.observePageCreated(
+                    query.libraryId, pinnedOnly, query.since, needle, query.limit, query.offset,
+                )
+                NoteSort.TITLE -> dao.observePageTitle(
+                    query.libraryId, pinnedOnly, query.since, needle, query.limit, query.offset,
+                )
+            }
+        } else {
+            when (query.sort) {
+                NoteSort.UPDATED -> dao.observePageUpdatedSearch(
+                    query.libraryId, pinnedOnly, query.since, needle, ftsMatch, query.limit, query.offset,
+                )
+                NoteSort.CREATED -> dao.observePageCreatedSearch(
+                    query.libraryId, pinnedOnly, query.since, needle, ftsMatch, query.limit, query.offset,
+                )
+                NoteSort.TITLE -> dao.observePageTitleSearch(
+                    query.libraryId, pinnedOnly, query.since, needle, ftsMatch, query.limit, query.offset,
+                )
+            }
+        }
+        val stats = if (ftsMatch == null) {
+            dao.observePageStats(query.libraryId, pinnedOnly, query.since, needle)
+        } else {
+            dao.observePageStatsSearch(query.libraryId, pinnedOnly, query.since, needle, ftsMatch)
+        }
+        return combine(entities, stats) { rows, counts ->
+            val notes = pageCache.decode(rows)
+            NotePageResult(
+                notes = notes,
+                total = counts.total,
+                pinnedCount = counts.pinnedCount,
+                hasMore = query.offset + notes.size < counts.total,
+            )
+        }
+    }
+
+    override fun observeHomeMeta(): Flow<HomeMeta> = dao.observeActiveMeta().map { rows ->
+        val tags = rows
+            .flatMap { TagCodec.decode(it.tags) }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .sortedBy { it.lowercase(Locale.ROOT) }
+        HomeMeta(
+            activeCount = rows.size,
+            allTags = tags,
+            libraryCounts = rows.mapNotNull { it.libraryId }.groupingBy { it }.eachCount(),
+        )
+    }
+
     override suspend fun findById(id: Long): Note? = dao.findById(id)?.toDomain()
 
     override suspend fun save(note: Note): Note {
-        val id = dao.upsert(note.toEntity())
-        return note.copy(id = id)
+        var savedId = note.id
+        transaction {
+            savedId = dao.upsert(note.toEntity())
+            val stored = note.copy(id = savedId)
+            dao.deleteFts(savedId)
+            dao.insertFts(NoteFtsEntity(rowId = savedId, tokens = NoteFts.indexTokens(stored)))
+        }
+        return note.copy(id = savedId)
     }
 
     override suspend fun delete(id: Long) {
-        dao.deleteById(id)
+        transaction {
+            dao.deleteById(id)
+            dao.deleteFts(id)
+        }
     }
 
     override suspend fun moveToTrash(id: Long, at: Long) {
@@ -59,7 +131,10 @@ class NoteRepository(
     }
 
     override suspend fun emptyTrash() {
-        dao.purgeTrash()
+        transaction {
+            dao.deleteTrashedFts()
+            dao.purgeTrash()
+        }
     }
 
     override suspend fun archive(id: Long, at: Long) {
@@ -166,7 +241,10 @@ class NoteRepository(
                 deletedAt = note.deletedAt,
                 archivedAt = note.archivedAt,
             )
-            dao.upsert(copyNote.toEntity())
+            val newId = dao.upsert(copyNote.toEntity())
+            val stored = copyNote.copy(id = newId)
+            dao.deleteFts(newId)
+            dao.insertFts(NoteFtsEntity(rowId = newId, tokens = NoteFts.indexTokens(stored)))
             importedNotes++
         }
         return ImportSummary(

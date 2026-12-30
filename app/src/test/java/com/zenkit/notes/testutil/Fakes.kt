@@ -4,15 +4,21 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import com.zenkit.notes.data.HomeMeta
+import com.zenkit.notes.data.NotePageResult
+import com.zenkit.notes.data.NoteQuery
 import com.zenkit.notes.data.NotesStore
 import com.zenkit.notes.domain.BackupPayload
 import com.zenkit.notes.domain.ImportSummary
 import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.Note
+import com.zenkit.notes.domain.NoteFts
+import com.zenkit.notes.domain.NoteSorter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import java.io.File
+import java.util.Locale
 
 class FakeSharedPreferences : SharedPreferences {
     val values = mutableMapOf<String, Any?>()
@@ -177,6 +183,52 @@ class FakeNotesStore : NotesStore {
     override val libraries: Flow<List<Library>> get() = flow {
         if (failNotesFlow) throw IllegalStateException("libraries query failed")
         librariesState.collect { emit(it) }
+    }
+
+    override fun observeNotePage(query: NoteQuery): Flow<NotePageResult> = flow {
+        if (failNotesFlow) throw IllegalStateException("notes query failed")
+        notesState.collect { emit(pageResult(it, query)) }
+    }
+
+    override fun observeHomeMeta(): Flow<HomeMeta> = flow {
+        if (failNotesFlow) throw IllegalStateException("meta query failed")
+        notesState.collect { emit(metaFor(it)) }
+    }
+
+    private fun metaFor(all: List<Note>): HomeMeta {
+        val active = all.filter { it.deletedAt == null && it.archivedAt == null }
+        return HomeMeta(
+            activeCount = active.size,
+            allTags = active
+                .flatMap { it.tags }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+                .sortedBy { it.lowercase(Locale.ROOT) },
+            libraryCounts = active.mapNotNull { it.libraryId }.groupingBy { it }.eachCount(),
+        )
+    }
+
+    private fun pageResult(all: List<Note>, query: NoteQuery): NotePageResult {
+        val needle = query.tag?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        val matched = all.filter { note ->
+            note.deletedAt == null &&
+                note.archivedAt == null &&
+                (query.libraryId == null || note.libraryId == query.libraryId) &&
+                (!query.onlyPinned || note.pinned) &&
+                (query.since == null || note.updatedAt >= query.since) &&
+                (needle == null || note.tags.any { it.lowercase(Locale.ROOT) == needle }) &&
+                NoteFts.matches(note, query.search)
+        }
+        val sorted = NoteSorter.sorted(matched, query.sort)
+        val safeOffset = query.offset.coerceAtLeast(0)
+        val safeLimit = query.limit.coerceAtLeast(0)
+        val end = (safeOffset.toLong() + safeLimit).coerceAtMost(sorted.size.toLong()).toInt()
+        val notes = if (safeOffset >= sorted.size) emptyList() else sorted.subList(safeOffset, end)
+        return NotePageResult(
+            notes = notes,
+            total = matched.size,
+            pinnedCount = matched.count { it.pinned },
+            hasMore = end < matched.size,
+        )
     }
 
     fun seedNote(note: Note): Note {

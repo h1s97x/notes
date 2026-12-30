@@ -210,6 +210,7 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     onSelectLibrary = viewModel::selectLibrary,
                     onSortSelected = viewModel::onSortSelected,
                     onTogglePinnedFilter = viewModel::onTogglePinnedFilter,
+                    onTimeFilterSelected = viewModel::onTimeFilterSelected,
                     onClearFilters = viewModel::onClearFilters,
                     onLayoutToggle = viewModel::onLayoutToggle,
                     onOpenNote = viewModel::openNote,

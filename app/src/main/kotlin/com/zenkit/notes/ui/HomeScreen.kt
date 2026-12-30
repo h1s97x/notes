@@ -57,7 +57,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,9 +77,11 @@ import com.zenkit.notes.domain.Blocks
 import com.zenkit.notes.domain.Library
 import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Note
+import com.zenkit.notes.domain.NoteHighlighter
 import com.zenkit.notes.domain.NoteSearch
 import com.zenkit.notes.domain.NoteSort
 import com.zenkit.notes.domain.NoteText
+import com.zenkit.notes.domain.NoteTimeFilter
 import com.zenkit.notes.ui.components.AppIcon
 import com.zenkit.notes.ui.components.AppIconKind
 import com.zenkit.notes.ui.components.ConfirmDialog
@@ -113,6 +118,7 @@ fun HomeScreen(
     onSelectLibrary: (Long?) -> Unit,
     onSortSelected: (NoteSort) -> Unit,
     onTogglePinnedFilter: () -> Unit,
+    onTimeFilterSelected: (NoteTimeFilter) -> Unit,
     onClearFilters: () -> Unit,
     onLayoutToggle: () -> Unit,
     onOpenNote: (Long) -> Unit,
@@ -151,7 +157,7 @@ fun HomeScreen(
     var pendingRenameLibraryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var movingNoteId by rememberSaveable { mutableStateOf<Long?>(null) }
     val librariesById = remember(state.libraries) { state.libraries.associateBy { it.id } }
-    val notesById = remember(state.notes) { state.notes.associateBy { it.id } }
+    val notesById = remember(state.visibleNotes) { state.visibleNotes.associateBy { it.id } }
     val pendingDelete = pendingDeleteId?.let { notesById[it] }
     val pendingDeleteLibrary = pendingDeleteLibraryId?.let { librariesById[it] }
     val pendingRenameLibrary = pendingRenameLibraryId?.let { librariesById[it] }
@@ -167,6 +173,7 @@ fun HomeScreen(
                 onQueryChange = onQueryChange,
                 onFilterClick = { showFilterSheet = true },
                 onLayoutToggle = onLayoutToggle,
+                onTimeFilterSelected = onTimeFilterSelected,
                 menuOpen = showMenu,
                 onMenuToggle = { showMenu = !showMenu },
                 onDismissMenu = { showMenu = false },
@@ -275,9 +282,12 @@ fun HomeScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 val library = state.selectedLibrary
-                val libraryOnly = state.query.isBlank() && state.selectedTag == null && !state.onlyPinned
+                val libraryOnly = state.query.isBlank() &&
+                    state.selectedTag == null &&
+                    !state.onlyPinned &&
+                    state.timeFilter == NoteTimeFilter.ALL
                 when {
-                    state.notes.isEmpty() && !state.isFiltering -> EmptyState(
+                    state.activeCount == 0 && !state.isFiltering -> EmptyState(
                         title = stringResource(R.string.empty_title),
                         description = stringResource(R.string.empty_desc),
                     )
@@ -325,6 +335,7 @@ fun HomeScreen(
                                 nowMillis = nowMillis,
                                 zone = zone,
                                 imageStore = imageStore,
+                                query = state.query,
                                 onOpen = { onOpenNote(note.id) },
                                 onTogglePin = { onTogglePin(note) },
                                 onMoveToLibrary = { movingNoteId = note.id },
@@ -340,6 +351,7 @@ fun HomeScreen(
                                 palette = palette,
                                 nowMillis = nowMillis,
                                 zone = zone,
+                                query = state.query,
                                 onOpen = { onOpenNote(note.id) },
                                 onTogglePin = { onTogglePin(note) },
                                 onMoveToLibrary = { movingNoteId = note.id },
@@ -385,6 +397,7 @@ fun HomeScreen(
             },
             onTagSelected = onTagSelected,
             onTogglePinnedFilter = onTogglePinnedFilter,
+            onTimeFilterSelected = onTimeFilterSelected,
             onClearFilters = onClearFilters,
             onDismiss = { showFilterSheet = false },
         )
@@ -494,6 +507,7 @@ private fun HomeHeader(
     onLibrarySelected: (Long?) -> Unit,
     onManageLibraries: () -> Unit,
     onTogglePinnedFilter: () -> Unit,
+    onTimeFilterSelected: (NoteTimeFilter) -> Unit,
     onClearFilters: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -592,6 +606,13 @@ private fun HomeHeader(
                         onClick = onTogglePinnedFilter,
                     )
                 }
+                if (state.timeFilter != NoteTimeFilter.ALL) {
+                    FilterPill(
+                        text = stringResource(timeFilterLabel(state.timeFilter)),
+                        selected = true,
+                        onClick = { onTimeFilterSelected(NoteTimeFilter.ALL) },
+                    )
+                }
                 FilterPill(
                     text = stringResource(R.string.filter_reset),
                     selected = false,
@@ -622,7 +643,7 @@ private fun LibraryStrip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FilterPill(
-            text = stringResource(R.string.library_pill_all, state.notes.size),
+            text = stringResource(R.string.library_pill_all, state.activeCount),
             selected = state.selectedLibraryId == null,
             onClick = { onLibrarySelected(null) },
         )
@@ -1101,6 +1122,7 @@ private fun ListNoteCard(
     palette: NotesPalette,
     nowMillis: Long,
     zone: ZoneId,
+    query: String,
     onOpen: () -> Unit,
     onTogglePin: () -> Unit,
     onMoveToLibrary: () -> Unit,
@@ -1109,8 +1131,11 @@ private fun ListNoteCard(
     onMoveToTrash: () -> Unit,
 ) {
     var menuOpen by remember(note.id) { mutableStateOf(false) }
-    val title = NoteText.displayTitle(note.title, note.blocks).ifBlank { stringResource(R.string.note_untitled) }
-    val preview = NoteText.preview(note.title, note.blocks)
+    val displayTitle = NoteText.displayTitle(note.title, note.blocks)
+    val title = displayTitle.ifBlank { stringResource(R.string.note_untitled) }
+    val highlight = remember(note, query) { NoteHighlighter.highlight(note, query) }
+    val preview = highlight.snippet ?: NoteText.preview(note.title, note.blocks)
+    val previewRanges = if (highlight.snippet != null) highlight.snippetRanges else emptyList()
     val openLabel = stringResource(R.string.note_open, title)
     Surface(
         modifier = modifier
@@ -1140,7 +1165,7 @@ private fun ListNoteCard(
                         Spacer(Modifier.width(4.dp))
                     }
                     Text(
-                        text = title,
+                        text = highlightedText(title, highlight.titleRanges, palette.accent),
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.text,
                         maxLines = 1,
@@ -1150,7 +1175,7 @@ private fun ListNoteCard(
                 if (preview.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = preview,
+                        text = highlightedText(preview, previewRanges, palette.accent),
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.muted,
                         maxLines = 2,
@@ -1169,7 +1194,7 @@ private fun ListNoteCard(
                         color = palette.muted,
                     )
                     note.tags.take(2).forEach { tag ->
-                        TagPill(text = tag)
+                        TagPill(text = tag, highlighted = highlight.isTagMatched(tag))
                     }
                     if (libraryName != null) {
                         LibraryBadge(name = libraryName)
@@ -1202,6 +1227,7 @@ private fun GridNoteCard(
     nowMillis: Long,
     zone: ZoneId,
     imageStore: ImageStore,
+    query: String,
     onOpen: () -> Unit,
     onTogglePin: () -> Unit,
     onMoveToLibrary: () -> Unit,
@@ -1210,8 +1236,11 @@ private fun GridNoteCard(
     onMoveToTrash: () -> Unit,
 ) {
     var menuOpen by remember(note.id) { mutableStateOf(false) }
-    val title = NoteText.displayTitle(note.title, note.blocks).ifBlank { stringResource(R.string.note_untitled) }
-    val preview = NoteText.preview(note.title, note.blocks)
+    val displayTitle = NoteText.displayTitle(note.title, note.blocks)
+    val title = displayTitle.ifBlank { stringResource(R.string.note_untitled) }
+    val highlight = remember(note, query) { NoteHighlighter.highlight(note, query) }
+    val preview = highlight.snippet ?: NoteText.preview(note.title, note.blocks)
+    val previewRanges = if (highlight.snippet != null) highlight.snippetRanges else emptyList()
     val thumbName = remember(note.blocks) { Blocks.firstImage(note.blocks) }
     val openLabel = stringResource(R.string.note_open, title)
     Surface(
@@ -1235,7 +1264,7 @@ private fun GridNoteCard(
             ) {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(
-                        text = title,
+                        text = highlightedText(title, highlight.titleRanges, palette.accent),
                         modifier = Modifier
                             .weight(1f)
                             .padding(top = 2.dp),
@@ -1260,7 +1289,7 @@ private fun GridNoteCard(
                 if (preview.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = preview,
+                        text = highlightedText(preview, previewRanges, palette.accent),
                         modifier = Modifier.padding(end = 8.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.muted,
@@ -1298,7 +1327,9 @@ private fun GridNoteCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        note.tags.take(2).forEach { tag -> TagPill(text = tag) }
+                        note.tags.take(2).forEach { tag ->
+                            TagPill(text = tag, highlighted = highlight.isTagMatched(tag))
+                        }
                     }
                 }
                 if (libraryName != null) {
@@ -1353,6 +1384,7 @@ private fun FilterSheet(
     onManageLibraries: () -> Unit,
     onTagSelected: (String?) -> Unit,
     onTogglePinnedFilter: () -> Unit,
+    onTimeFilterSelected: (NoteTimeFilter) -> Unit,
     onClearFilters: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1400,7 +1432,7 @@ private fun FilterSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterPill(
-                    text = stringResource(R.string.library_pill_all, state.notes.size),
+                    text = stringResource(R.string.library_pill_all, state.activeCount),
                     selected = state.selectedLibraryId == null,
                     onClick = { onSelectLibrary(null) },
                 )
@@ -1449,6 +1481,25 @@ private fun FilterSheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.filter_time),
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.muted,
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                NoteTimeFilter.entries.forEach { filter ->
+                    FilterPill(
+                        text = stringResource(timeFilterLabel(filter)),
+                        selected = state.timeFilter == filter,
+                        onClick = { onTimeFilterSelected(filter) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1481,6 +1532,29 @@ private fun FilterSheet(
                     fontWeight = FontWeight.SemiBold,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun timeFilterLabel(filter: NoteTimeFilter): Int = when (filter) {
+    NoteTimeFilter.ALL -> R.string.time_filter_all
+    NoteTimeFilter.TODAY -> R.string.time_filter_today
+    NoteTimeFilter.LAST_7_DAYS -> R.string.time_filter_7d
+    NoteTimeFilter.LAST_30_DAYS -> R.string.time_filter_30d
+}
+
+/** Paints the matched ranges of a search result in the accent color, keeping the text unchanged. */
+private fun highlightedText(text: String, ranges: List<IntRange>, accent: Color): AnnotatedString {
+    if (ranges.isEmpty()) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text)
+        ranges.forEach { range ->
+            val start = range.first.coerceIn(0, text.length)
+            val end = (range.last + 1).coerceIn(start, text.length)
+            if (end > start) {
+                addStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold), start, end)
             }
         }
     }

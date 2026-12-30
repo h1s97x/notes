@@ -6,7 +6,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.zenkit.notes.data.HomeMeta
 import com.zenkit.notes.data.ImageStore
+import com.zenkit.notes.data.NotePageResult
+import com.zenkit.notes.data.NoteQuery
 import com.zenkit.notes.data.NotesStore
 import com.zenkit.notes.data.SettingsStore
 import com.zenkit.notes.domain.BackupCodec
@@ -23,12 +26,10 @@ import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Loaded
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteDraftPolicy
-import com.zenkit.notes.domain.NotePage
 import com.zenkit.notes.domain.NotePaging
 import com.zenkit.notes.domain.NoteSearch
-import com.zenkit.notes.domain.NoteSearchIndex
 import com.zenkit.notes.domain.NoteSort
-import com.zenkit.notes.domain.NoteSorter
+import com.zenkit.notes.domain.NoteTimeFilter
 import com.zenkit.notes.domain.NotesSettings
 import com.zenkit.notes.domain.SlashCommand
 import com.zenkit.notes.domain.SlashCommands
@@ -37,6 +38,7 @@ import com.zenkit.notes.domain.TagParser
 import com.zenkit.notes.domain.TextUtil
 import com.zenkit.notes.domain.ThemeMode
 import com.zenkit.notes.domain.asLoaded
+import com.zenkit.notes.domain.sinceMillis
 import com.zenkit.notes.export.ExportFormat
 import com.zenkit.notes.export.ExportRenderer
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +62,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 enum class AppScreen { HOME, TRASH, ARCHIVE, SETTINGS }
 
@@ -69,7 +70,6 @@ enum class HomeLayout { LIST, GRID }
 enum class InlineFlag { BOLD, ITALIC, UNDERLINE, STRIKE }
 
 data class HomeUiState(
-    val notes: List<Note> = emptyList(),
     /** Notes of the loaded pages matching the current filters. */
     val visibleNotes: List<Note> = emptyList(),
     /** Total number of notes matching the current filters (may exceed [visibleNotes]). */
@@ -78,6 +78,8 @@ data class HomeUiState(
     val pinnedCount: Int = 0,
     /** True while more matching notes can be revealed by scrolling to the end of the list. */
     val hasMore: Boolean = false,
+    /** Total number of active (not archived, not trashed) notes, independent of filters. */
+    val activeCount: Int = 0,
     val allTags: List<String> = emptyList(),
     val libraries: List<Library> = emptyList(),
     val libraryCounts: Map<Long, Int> = emptyMap(),
@@ -87,15 +89,19 @@ data class HomeUiState(
     val selectedTag: String? = null,
     val selectedLibraryId: Long? = null,
     val onlyPinned: Boolean = false,
+    val timeFilter: NoteTimeFilter = NoteTimeFilter.ALL,
     val layout: HomeLayout = HomeLayout.LIST,
     val sort: NoteSort = NoteSort.UPDATED,
     val isLoading: Boolean = true,
     val loadFailed: Boolean = false,
 ) {
     val isFiltering: Boolean
-        get() = query.isNotBlank() || selectedTag != null || selectedLibraryId != null || onlyPinned
+        get() = query.isNotBlank() || selectedTag != null || selectedLibraryId != null || onlyPinned ||
+            timeFilter != NoteTimeFilter.ALL
     val filterCount: Int
-        get() = (if (selectedTag != null) 1 else 0) + (if (onlyPinned) 1 else 0)
+        get() = (if (selectedTag != null) 1 else 0) +
+            (if (onlyPinned) 1 else 0) +
+            (if (timeFilter != NoteTimeFilter.ALL) 1 else 0)
     val selectedLibrary: Library?
         get() = libraries.firstOrNull { it.id == selectedLibraryId }
 }
@@ -234,30 +240,41 @@ class NotesViewModel(
     private val selectedTag = MutableStateFlow<String?>(null)
     private val selectedLibraryId = MutableStateFlow<Long?>(null)
     private val onlyPinned = MutableStateFlow(false)
+    private val timeFilter = MutableStateFlow(NoteTimeFilter.ALL)
     private val layout = MutableStateFlow(HomeLayout.LIST)
     private val sortMode = MutableStateFlow(NoteSort.UPDATED)
 
-    private val filterFlow = combine(selectedTag, selectedLibraryId, onlyPinned, layout, sortMode) { tag, library, pinned, layoutMode, sort ->
-        FilterValues(tag, library, pinned, layoutMode, sort)
+    private val filterFlow = combine(
+        combine(selectedTag, selectedLibraryId, onlyPinned) { tag, library, pinned ->
+            Triple(tag, library, pinned)
+        },
+        combine(timeFilter, layout, sortMode) { time, layoutMode, sort ->
+            Triple(time, layoutMode, sort)
+        },
+    ) { filters, ui ->
+        FilterValues(
+            tag = filters.first,
+            libraryId = filters.second,
+            onlyPinned = filters.third,
+            timeFilter = ui.first,
+            layout = ui.second,
+            sort = ui.third,
+        )
     }
 
     /** Number of loaded pages of [NotePaging.PAGE_SIZE]; reset whenever the result set changes. */
     private val loadedPages = MutableStateFlow(1)
-    private val filterWithPage = combine(filterFlow, loadedPages) { f, pages -> f to pages }
 
-    /** Full-text index reused across emissions; rebuilds entries only for notes that changed. */
-    private val searchIndex = NoteSearchIndex()
-
-    private data class FilteredNotes(
-        val allNotes: List<Note>,
-        val page: NotePage,
-        val tags: List<String>,
+    private data class RequestState(
+        val search: String,
         val effectiveTag: String?,
         val effectiveLibraryId: Long?,
         val onlyPinned: Boolean,
+        val timeFilter: NoteTimeFilter,
+        val since: Long?,
         val layout: HomeLayout,
         val sort: NoteSort,
-        val loadFailed: Boolean,
+        val limit: Int,
     )
 
     /** Bumped by [retryHomeLoad] so the guarded storage flows subscribe to the database again. */
@@ -267,41 +284,58 @@ class NotesViewModel(
     private fun <T> reloadable(source: () -> Flow<T>, fallback: T): Flow<Loaded<T>> =
         homeReload.flatMapLatest { source().asLoaded(fallback) }
 
-    private val notesFlow = reloadable({ store.notes }, emptyList())
+    private val metaFlow = reloadable({ store.observeHomeMeta() }, HomeMeta())
     private val trashFlow = reloadable({ store.trash }, emptyList())
     private val archivedFlow = reloadable({ store.archived }, emptyList())
     private val librariesFlow = reloadable({ store.libraries }, emptyList())
 
-    private val filteredFlow = combine(
-        notesFlow,
-        librariesFlow,
+    /**
+     * Re-runs the database page query whenever text, filters, sort or loaded pages change. Only
+     * the requested rows (`LIMIT`) are read and decoded, so large note collections never have to
+     * be loaded into memory at once.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val pageFlow: Flow<Pair<RequestState, Loaded<NotePageResult>>> = combine(
         appliedQuery,
-        filterWithPage,
-    ) { notesLoaded, librariesLoaded, applied, filterAndPage ->
-        val (f, pages) = filterAndPage
-        val notes = notesLoaded.value
-        val libraries = librariesLoaded.value
-        val tags = notes
-            .flatMap { it.tags }
-            .distinctBy { it.lowercase(Locale.ROOT) }
-            .sortedBy { it.lowercase(Locale.ROOT) }
+        filterFlow,
+        loadedPages,
+        librariesFlow,
+        metaFlow,
+    ) { applied, f, pages, librariesLoaded, metaLoaded ->
+        val tags = metaLoaded.value.allTags
         val effectiveTag = f.tag?.takeIf { selected -> tags.any { it.equals(selected, ignoreCase = true) } }
-        val effectiveLibraryId = f.libraryId?.takeIf { id -> libraries.any { it.id == id } }
-        val all = NoteSorter.sorted(
-            searchIndex.filter(notes, applied, effectiveTag, effectiveLibraryId, f.onlyPinned),
-            f.sort,
-        )
-        FilteredNotes(
-            allNotes = all,
-            page = NotePaging.page(all, pages),
-            tags = tags,
+        val effectiveLibraryId = f.libraryId?.takeIf { id -> librariesLoaded.value.any { it.id == id } }
+        val safePages = pages.coerceAtLeast(1)
+        val limit = (safePages.toLong() * NotePaging.PAGE_SIZE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        RequestState(
+            search = applied,
             effectiveTag = effectiveTag,
             effectiveLibraryId = effectiveLibraryId,
             onlyPinned = f.onlyPinned,
+            timeFilter = f.timeFilter,
+            since = f.timeFilter.sinceMillis(clock()),
             layout = f.layout,
             sort = f.sort,
-            loadFailed = notesLoaded.failed || librariesLoaded.failed,
+            limit = limit,
         )
+    }.distinctUntilChanged().flatMapLatest { request ->
+        reloadable(
+            source = {
+                store.observeNotePage(
+                    NoteQuery(
+                        search = request.search,
+                        tag = request.effectiveTag,
+                        libraryId = request.effectiveLibraryId,
+                        onlyPinned = request.onlyPinned,
+                        since = request.since,
+                        sort = request.sort,
+                        limit = request.limit,
+                        offset = 0,
+                    ),
+                )
+            },
+            fallback = NotePageResult(),
+        ).map { loaded -> request to loaded }
     }
 
     /** Trash and archive counts share one slot so the home state keeps the five-way combine. */
@@ -310,33 +344,37 @@ class NotesViewModel(
     }
 
     val homeState: StateFlow<HomeUiState> = combine(
-        notesFlow,
-        sideCountsFlow,
+        pageFlow,
+        metaFlow,
         librariesFlow,
-        filteredFlow,
+        sideCountsFlow,
         inputQuery,
-    ) { notesLoaded, side, librariesLoaded, filtered, queryText ->
-        val notes = notesLoaded.value
+    ) { pageLoaded, metaLoaded, librariesLoaded, side, queryText ->
+        val (request, pageResult) = pageLoaded
+        val page = pageResult.value
+        val meta = metaLoaded.value
         val (trashLoaded, archivedLoaded) = side
         HomeUiState(
-            notes = notes,
-            visibleNotes = filtered.page.notes,
-            totalCount = filtered.page.total,
-            pinnedCount = filtered.allNotes.count { it.pinned },
-            hasMore = filtered.page.hasMore,
-            allTags = filtered.tags,
+            visibleNotes = page.notes,
+            totalCount = page.total,
+            pinnedCount = page.pinnedCount,
+            hasMore = page.hasMore,
+            activeCount = meta.activeCount,
+            allTags = meta.allTags,
             libraries = librariesLoaded.value,
-            libraryCounts = notes.mapNotNull { it.libraryId }.groupingBy { it }.eachCount(),
+            libraryCounts = meta.libraryCounts,
             trashCount = trashLoaded.value.size,
             archiveCount = archivedLoaded.value.size,
             query = queryText,
-            selectedTag = filtered.effectiveTag,
-            selectedLibraryId = filtered.effectiveLibraryId,
-            onlyPinned = filtered.onlyPinned,
-            layout = filtered.layout,
-            sort = filtered.sort,
+            selectedTag = request.effectiveTag,
+            selectedLibraryId = request.effectiveLibraryId,
+            onlyPinned = request.onlyPinned,
+            timeFilter = request.timeFilter,
+            layout = request.layout,
+            sort = request.sort,
             isLoading = false,
-            loadFailed = filtered.loadFailed || trashLoaded.failed,
+            loadFailed = pageResult.failed || metaLoaded.failed ||
+                librariesLoaded.failed || trashLoaded.failed,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -423,6 +461,7 @@ class NotesViewModel(
         val tag: String?,
         val libraryId: Long?,
         val onlyPinned: Boolean,
+        val timeFilter: NoteTimeFilter,
         val layout: HomeLayout,
         val sort: NoteSort,
     )
@@ -509,12 +548,19 @@ class NotesViewModel(
         resetPaging()
     }
 
+    /** Picks a time range; tapping the active range again returns to "any time". */
+    fun onTimeFilterSelected(filter: NoteTimeFilter) {
+        timeFilter.value = if (filter == timeFilter.value) NoteTimeFilter.ALL else filter
+        resetPaging()
+    }
+
     fun onClearFilters() {
         queryDebounceJob?.cancel()
         queryState.value = QueryState()
         selectedTag.value = null
         selectedLibraryId.value = null
         onlyPinned.value = false
+        timeFilter.value = NoteTimeFilter.ALL
         resetPaging()
     }
 

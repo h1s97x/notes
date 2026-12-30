@@ -4,6 +4,7 @@ import android.net.TestUri
 import com.zenkit.notes.domain.FontSizeOption
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteSort
+import com.zenkit.notes.domain.NoteTimeFilter
 import com.zenkit.notes.domain.ThemeMode
 import com.zenkit.notes.export.ExportFormat
 import kotlinx.coroutines.test.advanceTimeBy
@@ -14,6 +15,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 class NotesViewModelHomeTest : NotesViewModelTestSupport() {
 
@@ -521,6 +524,67 @@ class NotesViewModelHomeTest : NotesViewModelTestSupport() {
         awaitTrue { events.contains(NotesEvent.ExportFailed) }
         store.failAllNotes = false
         assertFalse(vm.exporting.value)
+    }
+
+    @Test
+    fun timeFilterNarrowsResultsAndResetsOnClearOrRetry() = runTest(dispatcher) {
+        val zone = ZoneId.systemDefault()
+        fun dayStart(daysAgo: Long): Long = LocalDate.of(2026, 6, 15)
+            .minusDays(daysAgo)
+            .atStartOfDay(zone)
+            .toInstant()
+            .toEpochMilli()
+        now = dayStart(0) + 12 * 3_600_000L
+        store.seedNote(note(id = 1, title = "Today", updatedAt = dayStart(0) + 3_600_000L))
+        store.seedNote(note(id = 2, title = "TwoDaysAgo", updatedAt = dayStart(2) + 3_600_000L))
+        store.seedNote(note(id = 3, title = "NineDaysAgo", updatedAt = dayStart(9) + 3_600_000L))
+        store.seedNote(note(id = 4, title = "FortyDaysAgo", updatedAt = dayStart(39) + 3_600_000L))
+        val vm = createVm()
+        val observer = observeHome(vm)
+        assertEquals(setOf(1L, 2L, 3L, 4L), observer.home!!.visibleNotes.map { it.id }.toSet())
+        assertEquals(4, observer.home!!.activeCount)
+
+        vm.onTimeFilterSelected(NoteTimeFilter.TODAY)
+        advanceUntilIdle()
+        assertEquals(NoteTimeFilter.TODAY, observer.home!!.timeFilter)
+        assertEquals(listOf(1L), observer.home!!.visibleNotes.map { it.id })
+        assertEquals(1, observer.home!!.totalCount)
+        assertTrue(observer.home!!.isFiltering)
+        assertEquals(1, observer.home!!.filterCount)
+
+        vm.onTimeFilterSelected(NoteTimeFilter.LAST_7_DAYS)
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L), observer.home!!.visibleNotes.map { it.id }.sorted())
+
+        vm.onTimeFilterSelected(NoteTimeFilter.LAST_30_DAYS)
+        advanceUntilIdle()
+        assertEquals(setOf(1L, 2L, 3L), observer.home!!.visibleNotes.map { it.id }.toSet())
+
+        // Tapping the selected range again clears the time filter.
+        vm.onTimeFilterSelected(NoteTimeFilter.LAST_30_DAYS)
+        advanceUntilIdle()
+        assertEquals(NoteTimeFilter.ALL, observer.home!!.timeFilter)
+        assertEquals(4, observer.home!!.visibleNotes.size)
+
+        vm.onTimeFilterSelected(NoteTimeFilter.TODAY)
+        vm.onTogglePinnedFilter()
+        advanceUntilIdle()
+        assertEquals(2, observer.home!!.filterCount)
+        vm.onClearFilters()
+        advanceUntilIdle()
+        assertEquals(NoteTimeFilter.ALL, observer.home!!.timeFilter)
+        assertFalse(observer.home!!.isFiltering)
+        assertEquals(4, observer.home!!.visibleNotes.size)
+
+        // Time filter pages and resets like the other filters.
+        vm.onTimeFilterSelected(NoteTimeFilter.LAST_7_DAYS)
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(2, observer.home!!.visibleNotes.size)
+        vm.retryHomeLoad()
+        advanceUntilIdle()
+        assertEquals(2, observer.home!!.visibleNotes.size)
+        assertEquals(NoteTimeFilter.LAST_7_DAYS, observer.home!!.timeFilter)
     }
 
     @Test

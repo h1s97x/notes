@@ -15,17 +15,17 @@ class NotesViewModelArchiveTest : NotesViewModelTestSupport() {
         val vm = createVm()
         val events = collectEvents(vm)
         val observer = observeHome(vm)
-        assertEquals(listOf(1L, 2L), observer.home!!.notes.map { it.id }.sorted())
+        assertEquals(listOf(1L, 2L), observer.home!!.visibleNotes.map { it.id }.sorted())
 
         vm.archiveNote(active)
         awaitTrue { events.contains(NotesEvent.NoteArchived) }
-        awaitTrue { observer.home!!.notes.map { it.id } == listOf(2L) }
+        awaitTrue { observer.home!!.visibleNotes.map { it.id } == listOf(2L) }
         assertEquals(1, observer.home!!.archiveCount)
         assertEquals(listOf(1L), store.archivedState.value.map { it.id })
 
         vm.unarchiveNote(store.archivedState.value.single())
         awaitTrue { events.contains(NotesEvent.NoteUnarchived) }
-        awaitTrue { observer.home!!.notes.map { it.id }.sorted() == listOf(1L, 2L) }
+        awaitTrue { observer.home!!.visibleNotes.map { it.id }.sorted() == listOf(1L, 2L) }
         assertEquals(0, observer.home!!.archiveCount)
         assertNull(store.notesState.value.first { it.id == 1L }.archivedAt)
     }
@@ -41,7 +41,7 @@ class NotesViewModelArchiveTest : NotesViewModelTestSupport() {
         store.failArchive = true
         vm.archiveNote(active)
         awaitTrue { events.contains(NotesEvent.ActionFailed) }
-        assertEquals(listOf(1L), observer.home!!.notes.map { it.id })
+        assertEquals(listOf(1L), observer.home!!.visibleNotes.map { it.id })
         assertEquals(listOf(2L), store.archivedState.value.map { it.id })
 
         store.failUnarchive = true

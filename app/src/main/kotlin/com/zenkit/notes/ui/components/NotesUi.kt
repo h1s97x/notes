@@ -173,13 +173,14 @@ fun weekdayLabel(dayOfWeek: DayOfWeek): String = stringResource(
 fun TagPill(
     text: String,
     modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
 ) {
     val palette = LocalNotesPalette.current
     Surface(
         modifier = modifier,
         shape = ZenKitShapes.Pill,
-        color = palette.accentSoft,
-        contentColor = palette.onAccentSoft,
+        color = if (highlighted) palette.accent else palette.accentSoft,
+        contentColor = if (highlighted) palette.onAccent else palette.onAccentSoft,
     ) {
         Text(
             text = text,

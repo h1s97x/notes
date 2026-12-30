@@ -1,6 +1,7 @@
 package com.zenkit.notes.ui
 
 import com.zenkit.notes.domain.Library
+import com.zenkit.notes.domain.NoteTimeFilter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -49,6 +50,16 @@ class HomeUiStateTest {
         val combined = state.copy(selectedTag = "工作", onlyPinned = true, selectedLibraryId = 3, query = "牛奶")
         assertTrue(combined.isFiltering)
         assertEquals(2, combined.filterCount)
+
+        val byTime = state.copy(timeFilter = NoteTimeFilter.LAST_7_DAYS)
+        assertTrue(byTime.isFiltering)
+        assertEquals(1, byTime.filterCount)
+
+        val allThree = state.copy(selectedTag = "工作", onlyPinned = true, timeFilter = NoteTimeFilter.TODAY)
+        assertTrue(allThree.isFiltering)
+        assertEquals(3, allThree.filterCount)
+
+        assertFalse(state.copy(timeFilter = NoteTimeFilter.ALL).isFiltering)
     }
 
     @Test

@@ -15,6 +15,11 @@
     <string name="filter_library">笔记库</string>
     <string name="filter_tag">标签</string>
     <string name="filter_pinned_only">只看置顶</string>
+    <string name="filter_time">时间</string>
+    <string name="time_filter_all">全部时间</string>
+    <string name="time_filter_today">今天</string>
+    <string name="time_filter_7d">最近 7 天</string>
+    <string name="time_filter_30d">最近 30 天</string>
     <string name="filter_reset">重置</string>
     <string name="filter_done">完成</string>
     <string name="filter_chip_count">筛选 %1$d</string>

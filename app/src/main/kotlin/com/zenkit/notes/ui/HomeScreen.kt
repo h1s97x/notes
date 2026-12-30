@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +59,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +68,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -116,6 +122,11 @@ fun HomeScreen(
     snackbarHostState: SnackbarHostState,
     imageStore: ImageStore,
     onQueryChange: (String) -> Unit,
+    recentSearches: List<String>,
+    onSearchSubmitted: (String) -> Unit,
+    onRecentSearchSelected: (String) -> Unit,
+    onRemoveRecentSearch: (String) -> Unit,
+    onClearSearchHistory: () -> Unit,
     onTagSelected: (String?) -> Unit,
     onLibrarySelected: (Long?) -> Unit,
     onSelectLibrary: (Long?) -> Unit,
@@ -179,6 +190,11 @@ fun HomeScreen(
                 state = state,
                 palette = palette,
                 onQueryChange = onQueryChange,
+                recentSearches = recentSearches,
+                onSearchSubmitted = onSearchSubmitted,
+                onRecentSearchSelected = onRecentSearchSelected,
+                onRemoveRecentSearch = onRemoveRecentSearch,
+                onClearSearchHistory = onClearSearchHistory,
                 onFilterClick = { showFilterSheet = true },
                 onLayoutToggle = onLayoutToggle,
                 onTimeFilterSelected = onTimeFilterSelected,
@@ -550,6 +566,11 @@ private fun HomeHeader(
     state: HomeUiState,
     palette: NotesPalette,
     onQueryChange: (String) -> Unit,
+    recentSearches: List<String>,
+    onSearchSubmitted: (String) -> Unit,
+    onRecentSearchSelected: (String) -> Unit,
+    onRemoveRecentSearch: (String) -> Unit,
+    onClearSearchHistory: () -> Unit,
     onFilterClick: () -> Unit,
     onLayoutToggle: () -> Unit,
     menuOpen: Boolean,
@@ -625,8 +646,13 @@ private fun HomeHeader(
 
         SearchField(
             query = state.query,
+            recentSearches = recentSearches,
             palette = palette,
             onQueryChange = onQueryChange,
+            onSearchSubmitted = onSearchSubmitted,
+            onRecentSearchSelected = onRecentSearchSelected,
+            onRemoveRecentSearch = onRemoveRecentSearch,
+            onClearSearchHistory = onClearSearchHistory,
         )
 
         LibraryStrip(
@@ -789,13 +815,22 @@ private fun HeaderIconButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchField(
     query: String,
+    recentSearches: List<String>,
     palette: NotesPalette,
     onQueryChange: (String) -> Unit,
+    onSearchSubmitted: (String) -> Unit,
+    onRecentSearchSelected: (String) -> Unit,
+    onRemoveRecentSearch: (String) -> Unit,
+    onClearSearchHistory: () -> Unit,
 ) {
     val clearLabel = stringResource(R.string.search_clear)
+    val focusManager = LocalFocusManager.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
     // Keep the cursor / selection across configuration changes; the query itself lives in the
     // ViewModel, but a plain String field would reset the cursor to the end on restore.
     var value by rememberSaveable(stateSaver = TextFieldValueSaver) {
@@ -806,81 +841,182 @@ private fun SearchField(
             value = value.copy(text = query, selection = TextRange(query.length))
         }
     }
-    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Surface(
-            shape = ZenKitShapes.Pill,
-            color = palette.surface,
-            border = BorderStroke(1.dp, palette.hairline),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Surface(
+                shape = ZenKitShapes.Pill,
+                color = palette.surface,
+                border = BorderStroke(1.dp, palette.hairline),
             ) {
-                AppIcon(
-                    kind = AppIconKind.Search,
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                    tint = palette.muted,
-                    strokeWidth = 1.9.dp,
-                )
-                Spacer(Modifier.width(8.dp))
-                val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
-                BasicTextField(
-                    value = value,
-                    onValueChange = { raw ->
-                        val limited = NoteSearch.limitQuery(raw.text)
-                        val next = if (limited != raw.text) {
-                            raw.copy(
-                                text = limited,
-                                selection = TextRange(
-                                    raw.selection.start.coerceAtMost(limited.length),
-                                    raw.selection.end.coerceAtMost(limited.length),
-                                ),
-                            )
-                        } else {
-                            raw
-                        }
-                        value = next
-                        onQueryChange(next.text)
-                    },
-                    modifier = Modifier.weight(1f),
-                    textStyle = style,
-                    singleLine = true,
-                    cursorBrush = SolidColor(palette.accent),
-                    decorationBox = { inner ->
-                        Box {
-                            if (query.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.search_placeholder),
-                                    style = style.copy(color = palette.muted),
-                                    maxLines = 1,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIcon(
+                        kind = AppIconKind.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                        tint = palette.muted,
+                        strokeWidth = 1.9.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    val style = MaterialTheme.typography.bodyMedium.copy(color = palette.text)
+                    BasicTextField(
+                        value = value,
+                        onValueChange = { raw ->
+                            val limited = NoteSearch.limitQuery(raw.text)
+                            val next = if (limited != raw.text) {
+                                raw.copy(
+                                    text = limited,
+                                    selection = TextRange(
+                                        raw.selection.start.coerceAtMost(limited.length),
+                                        raw.selection.end.coerceAtMost(limited.length),
+                                    ),
                                 )
+                            } else {
+                                raw
                             }
-                            inner()
+                            value = next
+                            onQueryChange(next.text)
+                        },
+                        modifier = Modifier.weight(1f),
+                        textStyle = style,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                onSearchSubmitted(value.text)
+                                focusManager.clearFocus()
+                            },
+                        ),
+                        interactionSource = interactionSource,
+                        cursorBrush = SolidColor(palette.accent),
+                        decorationBox = { inner ->
+                            Box {
+                                if (query.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.search_placeholder),
+                                        style = style.copy(color = palette.muted),
+                                        maxLines = 1,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                    if (query.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    value = TextFieldValue("", selection = TextRange(0))
+                                    onQueryChange("")
+                                }
+                                .semantics { contentDescription = clearLabel },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AppIcon(
+                                kind = AppIconKind.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = palette.muted,
+                                strokeWidth = 1.8.dp,
+                            )
                         }
-                    },
-                )
-                if (query.isNotEmpty()) {
-                    Box(
+                    }
+                }
+            }
+        }
+        if (focused && query.isEmpty() && recentSearches.isNotEmpty()) {
+            RecentSearches(
+                recentSearches = recentSearches,
+                palette = palette,
+                onSelect = onRecentSearchSelected,
+                onRemove = onRemoveRecentSearch,
+                onClear = onClearSearchHistory,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecentSearches(
+    recentSearches: List<String>,
+    palette: NotesPalette,
+    onSelect: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    val removeLabel = stringResource(R.string.search_recent_remove, "%s")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.search_recent_title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.muted,
+            )
+            Text(
+                text = stringResource(R.string.search_recent_clear),
+                modifier = Modifier
+                    .clip(ZenKitShapes.Pill)
+                    .clickable(onClick = onClear)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.accent,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            recentSearches.forEach { item ->
+                Surface(
+                    shape = ZenKitShapes.Pill,
+                    color = palette.surfaceAlt,
+                ) {
+                    Row(
                         modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                value = TextFieldValue("", selection = TextRange(0))
-                                onQueryChange("")
-                            }
-                            .semantics { contentDescription = clearLabel },
-                        contentAlignment = Alignment.Center,
+                            .clip(ZenKitShapes.Pill)
+                            .clickable { onSelect(item) }
+                            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AppIcon(
-                            kind = AppIconKind.Close,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = palette.muted,
-                            strokeWidth = 1.8.dp,
+                        Text(
+                            text = item,
+                            modifier = Modifier.widthIn(max = 180.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .clickable { onRemove(item) }
+                                .semantics { contentDescription = removeLabel.format(item) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AppIcon(
+                                kind = AppIconKind.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(10.dp),
+                                tint = palette.muted,
+                                strokeWidth = 1.8.dp,
+                            )
+                        }
                     }
                 }
             }

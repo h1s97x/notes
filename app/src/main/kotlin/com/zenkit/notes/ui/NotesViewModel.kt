@@ -33,6 +33,7 @@ import com.zenkit.notes.domain.NoteSearch
 import com.zenkit.notes.domain.NoteSort
 import com.zenkit.notes.domain.NoteTimeFilter
 import com.zenkit.notes.domain.NotesSettings
+import com.zenkit.notes.domain.SearchHistory
 import com.zenkit.notes.domain.SlashCommand
 import com.zenkit.notes.domain.SlashCommands
 import com.zenkit.notes.domain.TableData
@@ -542,6 +543,30 @@ class NotesViewModel(
             queryState.value = queryState.value.copy(applied = next)
             if (next != previous) resetPaging()
         }
+    }
+
+    /** Applies the submitted query immediately and stores it in the recent search history. */
+    fun onSearchSubmitted(query: String) {
+        applySearch(SearchHistory.clean(query), remember = true)
+    }
+
+    /** Re-runs a stored recent search and moves it back to the front of the list. */
+    fun onRecentSearchSelected(query: String) {
+        applySearch(SearchHistory.clean(query), remember = true)
+    }
+
+    fun onRemoveRecentSearch(query: String) = settingsStore.removeSearch(query)
+
+    fun onClearSearchHistory() = settingsStore.clearSearches()
+
+    private fun applySearch(next: String, remember: Boolean) {
+        if (next.isEmpty()) return
+        queryDebounceJob?.cancel()
+        val current = queryState.value
+        val previous = current.applied
+        queryState.value = current.copy(input = next, applied = next)
+        if (next != previous) resetPaging()
+        if (remember) settingsStore.recordSearch(next)
     }
 
     fun onTagSelected(tag: String?) {
@@ -1057,6 +1082,8 @@ class NotesViewModel(
 
     fun openNote(id: Long) {
         if (_editorState.value != null) return
+        // Opening a result is a strong signal that the applied search was useful.
+        queryState.value.applied.trim().takeIf { it.isNotEmpty() }?.let { settingsStore.recordSearch(it) }
         val session = ++sessionCounter
         resetHistory()
         _editorState.value = EditorUiState(sessionId = session, isLoading = true)

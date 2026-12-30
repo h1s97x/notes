@@ -790,4 +790,68 @@ class NotesViewModelHomeTest : NotesViewModelTestSupport() {
         assertEquals(listOf(NotesEvent.ActionFailed), events.toList())
         store.failDeleteTag = false
     }
+
+    @Test
+    fun searchHistoryRecordsSubmittedAndOpenedSearches() = runTest(dispatcher) {
+        store.seedNote(note(id = 1, title = "Kotlin 指南", updatedAt = 5))
+        val vm = createVm()
+        val observer = observeHome(vm)
+        assertTrue(vm.recentSearches.value.isEmpty())
+
+        // Blank submissions are ignored.
+        vm.onSearchSubmitted("   ")
+        advanceUntilIdle()
+        assertTrue(vm.recentSearches.value.isEmpty())
+
+        // Submitting applies the query immediately and records it.
+        vm.onSearchSubmitted("  Kotlin ")
+        advanceUntilIdle()
+        assertEquals(listOf("Kotlin"), vm.recentSearches.value)
+        assertEquals("Kotlin", observer.home!!.query)
+        assertEquals(listOf(1L), observer.home!!.visibleNotes.map { it.id })
+        assertEquals("[\"Kotlin\"]", prefs.values["recent_searches"])
+
+        vm.onQueryChange("")
+        advanceUntilIdle()
+        assertEquals(listOf(1L), observer.home!!.visibleNotes.map { it.id })
+
+        // Replaying a recent search applies it at once and moves it to the front.
+        vm.onRecentSearchSelected("kotlin")
+        advanceUntilIdle()
+        assertEquals(listOf("kotlin"), vm.recentSearches.value)
+        assertEquals("kotlin", observer.home!!.query)
+        assertEquals(listOf(1L), observer.home!!.visibleNotes.map { it.id })
+
+        // Typing alone does not record; opening a result remembers the applied query.
+        vm.onQueryChange("Kot")
+        advanceUntilIdle()
+        assertEquals("Kot", observer.home!!.query)
+        assertEquals(listOf("kotlin"), vm.recentSearches.value)
+        vm.openNote(1)
+        advanceUntilIdle()
+        assertEquals(listOf("Kot", "kotlin"), vm.recentSearches.value)
+        vm.closeEditor()
+        advanceUntilIdle()
+
+        // Opening a note without a query changes nothing.
+        vm.onQueryChange("")
+        advanceUntilIdle()
+        vm.openNote(1)
+        advanceUntilIdle()
+        assertEquals(listOf("Kot", "kotlin"), vm.recentSearches.value)
+        vm.closeEditor()
+        advanceUntilIdle()
+
+        vm.onRemoveRecentSearch("kotlin")
+        advanceUntilIdle()
+        assertEquals(listOf("Kot"), vm.recentSearches.value)
+        vm.onRemoveRecentSearch("不存在")
+        advanceUntilIdle()
+        assertEquals(listOf("Kot"), vm.recentSearches.value)
+
+        vm.onClearSearchHistory()
+        advanceUntilIdle()
+        assertTrue(vm.recentSearches.value.isEmpty())
+        assertFalse(prefs.contains("recent_searches"))
+    }
 }

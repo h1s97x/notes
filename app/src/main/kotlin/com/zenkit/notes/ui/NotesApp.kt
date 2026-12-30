@@ -38,6 +38,7 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
     val trashLoadFailed by viewModel.trashLoadFailed.collectAsStateWithLifecycle()
     val archiveState by viewModel.archiveUiState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
@@ -209,6 +210,11 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     snackbarHostState = snackbarHostState,
                     imageStore = imageStore,
                     onQueryChange = viewModel::onQueryChange,
+                    recentSearches = recentSearches,
+                    onSearchSubmitted = viewModel::onSearchSubmitted,
+                    onRecentSearchSelected = viewModel::onRecentSearchSelected,
+                    onRemoveRecentSearch = viewModel::onRemoveRecentSearch,
+                    onClearSearchHistory = viewModel::onClearSearchHistory,
                     onTagSelected = viewModel::onTagSelected,
                     onLibrarySelected = viewModel::onLibrarySelected,
                     onSelectLibrary = viewModel::selectLibrary,

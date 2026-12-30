@@ -9,6 +9,9 @@
     <string name="home_loading_more">正在加载更多…</string>
     <string name="search_placeholder">搜索标题、正文或标签</string>
     <string name="search_clear">清除搜索</string>
+    <string name="search_recent_title">最近搜索</string>
+    <string name="search_recent_clear">清空</string>
+    <string name="search_recent_remove">移除搜索记录「%1$s」</string>
     <string name="tag_all">全部</string>
     <string name="filter">筛选</string>
     <string name="filter_title">筛选</string>

@@ -28,6 +28,49 @@ class SettingsStoreTest {
         assertFalse(settings.gestureGuard)
         assertTrue(settings.autoSave)
         assertTrue(store.recentSlash.value.isEmpty())
+        assertTrue(store.recentSearches.value.isEmpty())
+    }
+
+    @Test
+    fun searchHistoryPersistsRemovesAndClears() = runBlocking {
+        val prefs = FakeSharedPreferences()
+        val store = SettingsStore(context(prefs))
+
+        store.recordSearch("  Kotlin ")
+        store.recordSearch("笔记")
+        store.recordSearch("kotlin")
+        assertEquals(listOf("kotlin", "笔记"), store.recentSearches.value)
+        assertEquals("[\"kotlin\",\"笔记\"]", prefs.values["recent_searches"])
+        assertEquals(listOf("kotlin", "笔记"), SettingsStore(context(prefs)).recentSearches.value)
+
+        val editsBeforeNoop = prefs.editCount
+        store.recordSearch("   ")
+        store.removeSearch("   ")
+        assertEquals(editsBeforeNoop, prefs.editCount)
+
+        store.removeSearch("KOTLIN")
+        assertEquals(listOf("笔记"), store.recentSearches.value)
+        assertEquals("[\"笔记\"]", prefs.values["recent_searches"])
+
+        store.clearSearches()
+        assertTrue(store.recentSearches.value.isEmpty())
+        assertFalse(prefs.contains("recent_searches"))
+        val editsAfterClear = prefs.editCount
+        store.clearSearches()
+        assertEquals(editsAfterClear, prefs.editCount)
+    }
+
+    @Test
+    fun malformedSearchHistoryFallsBackToEmpty() {
+        val prefs = FakeSharedPreferences()
+        prefs.values["recent_searches"] = "{not json"
+
+        val store = SettingsStore(context(prefs))
+
+        assertTrue(store.recentSearches.value.isEmpty())
+        store.recordSearch("ok")
+        assertEquals(listOf("ok"), store.recentSearches.value)
+        assertEquals("[\"ok\"]", prefs.values["recent_searches"])
     }
 
     @Test

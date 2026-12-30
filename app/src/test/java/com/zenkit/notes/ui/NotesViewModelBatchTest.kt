@@ -247,4 +247,95 @@ class NotesViewModelBatchTest : NotesViewModelTestSupport() {
         assertTrue(store.unarchivedIds.isEmpty())
         assertTrue(events.isEmpty())
     }
+
+    @Test
+    fun restoreNotesRestoresEverySelectedNoteOnce() = runTest(dispatcher) {
+        store.seedNote(note(id = 1, deletedAt = 10L))
+        store.seedNote(note(id = 2, deletedAt = 11L))
+        store.seedNote(note(id = 3, deletedAt = 12L))
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        vm.restoreNotes(listOf(1L, 2L, 2L))
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L, 2L), store.restoredIds)
+        assertEquals(listOf(3L), store.trashState.value.map { it.id })
+        assertEquals(listOf(1L, 2L), store.notesState.value.map { it.id }.sorted())
+        assertEquals(listOf(NotesEvent.NoteRestored), events)
+    }
+
+    @Test
+    fun restoreNotesFailureReportsActionFailed() = runTest(dispatcher) {
+        store.seedNote(note(id = 1, deletedAt = 10L))
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        store.failRestore = true
+        vm.restoreNotes(listOf(1L))
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L), store.trashState.value.map { it.id })
+        assertEquals(listOf(NotesEvent.ActionFailed), events)
+    }
+
+    @Test
+    fun purgeNotesDeletesOnlyTrashedSelectedNotes() = runTest(dispatcher) {
+        store.seedNote(note(id = 1, deletedAt = 10L))
+        store.seedNote(note(id = 2, deletedAt = 11L))
+        store.seedNote(note(id = 3, deletedAt = 12L))
+        store.seedNote(note(id = 4))
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        vm.purgeNotes(listOf(1L, 2L, 4L, 99L))
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L, 2L), store.deletedIds)
+        assertEquals(listOf(3L), store.trashState.value.map { it.id })
+        assertEquals(listOf(4L), store.notesState.value.map { it.id })
+        assertEquals(listOf(NotesEvent.NotePurged), events)
+    }
+
+    @Test
+    fun purgeNotesReportsActionFailedWhenDeleteFails() = runTest(dispatcher) {
+        store.seedNote(note(id = 1, deletedAt = 10L))
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        store.failDelete = true
+        vm.purgeNotes(listOf(1L))
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L), store.trashState.value.map { it.id })
+        assertEquals(listOf(NotesEvent.ActionFailed), events)
+    }
+
+    @Test
+    fun purgeNotesReportsActionFailedWhenLookupFails() = runTest(dispatcher) {
+        store.seedNote(note(id = 1, deletedAt = 10L))
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        store.failFind = true
+        vm.purgeNotes(listOf(1L))
+        advanceUntilIdle()
+
+        assertTrue(store.deletedIds.isEmpty())
+        assertEquals(listOf(NotesEvent.ActionFailed), events)
+    }
+
+    @Test
+    fun restoreAndPurgeNotesIgnoreEmptyInput() = runTest(dispatcher) {
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        vm.restoreNotes(emptyList())
+        vm.purgeNotes(emptyList())
+        advanceUntilIdle()
+
+        assertTrue(store.restoredIds.isEmpty())
+        assertTrue(store.deletedIds.isEmpty())
+        assertTrue(events.isEmpty())
+    }
 }

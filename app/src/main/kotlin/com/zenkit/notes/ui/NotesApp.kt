@@ -182,6 +182,8 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     onBack = viewModel::openHome,
                     onRestore = viewModel::restoreNote,
                     onPurge = viewModel::purgeNote,
+                    onBatchRestore = viewModel::restoreNotes,
+                    onBatchPurge = viewModel::purgeNotes,
                     onEmptyTrash = viewModel::emptyTrash,
                     onRetry = viewModel::retryHomeLoad,
                 )

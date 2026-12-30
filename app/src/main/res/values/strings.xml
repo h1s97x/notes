@@ -125,6 +125,7 @@
     <string name="selection_move_trash">移入回收站</string>
     <string name="selection_trash_dialog_title">将选中的 %1$d 条便签移入回收站？</string>
     <string name="selection_move_library_title">移动 %1$d 条便签到笔记库</string>
+    <string name="trash_batch_purge_dialog_title">彻底删除选中的 %1$d 条便签？</string>
 
     <!-- 日期时间 -->
     <string name="date_with_weekday">%1$d月%2$d日 %3$s</string>

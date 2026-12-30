@@ -813,6 +813,61 @@ class NotesViewModel(
         }
     }
 
+    /** Restores every id from the trash in one serialized pass. */
+    fun restoreNotes(ids: List<Long>) {
+        val unique = ids.distinct()
+        if (unique.isEmpty()) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                var changed = false
+                var failed = false
+                for (id in unique) {
+                    if (runCatching { store.restore(id) }.isSuccess) {
+                        changed = true
+                    } else {
+                        failed = true
+                    }
+                }
+                if (changed) _events.tryEmit(NotesEvent.NoteRestored)
+                if (failed) _events.tryEmit(NotesEvent.ActionFailed)
+            }
+        }
+    }
+
+    /** Permanently deletes every trashed id and cleans up images only they referenced. */
+    fun purgeNotes(ids: List<Long>) {
+        val unique = ids.distinct()
+        if (unique.isEmpty()) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                val targets = mutableListOf<Note>()
+                var failed = false
+                for (id in unique) {
+                    val loaded = runCatching { store.findById(id) }
+                    if (loaded.isFailure) {
+                        failed = true
+                        continue
+                    }
+                    val note = loaded.getOrNull()
+                    if (note != null && note.isTrashed) targets += note
+                }
+                val removed = mutableListOf<Note>()
+                for (target in targets) {
+                    if (runCatching { store.delete(target.id) }.isSuccess) {
+                        removed += target
+                    } else {
+                        failed = true
+                    }
+                }
+                if (removed.isNotEmpty()) {
+                    cleanupImages(removed)
+                    _events.tryEmit(NotesEvent.NotePurged)
+                }
+                if (failed) _events.tryEmit(NotesEvent.ActionFailed)
+            }
+        }
+    }
+
     fun emptyTrash() {
         viewModelScope.launch {
             persistMutex.withLock {

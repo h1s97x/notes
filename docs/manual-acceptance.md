@@ -84,7 +84,7 @@
 
 1. **真机基线**：目前仅在 Android 16（API 36）headless 模拟器验证过；需在至少一台真机确认触感反馈、输入法联动、系统返回手势与文件选择器。
 2. **独立构建环境**：`zenkit-common` 通过 `-PzenkitCommonPath` 以本地工程引入；接入 CI（`.cnb.yml` 已有推送同步任务）后确认干净环境可构建，release 签名包尚未发布。
-3. **版本与发布**：`gradle.properties` 保持 `VERSION_NAME=0.0.1` / `VERSION_CODE=1`；升版与打 tag 等用户确认后再执行。
+3. **版本与发布**：`gradle.properties` 当前为 `VERSION_NAME=0.0.2` / `VERSION_CODE=2`（上一版 0.0.1 / 1）；打 tag 与发布 release 包等用户确认后再执行。
 
 ## 6. 配置变更（旋转屏幕 / 分屏缩放）
 

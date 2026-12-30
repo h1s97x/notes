@@ -195,6 +195,8 @@ fun NotesApp(viewModel: NotesViewModel, imageStore: ImageStore) {
                     onClearFilters = viewModel::onArchiveClearFilters,
                     onUnarchive = viewModel::unarchiveNote,
                     onMoveToTrash = viewModel::moveNoteToTrash,
+                    onBatchUnarchive = viewModel::unarchiveNotes,
+                    onBatchMoveToTrash = viewModel::moveNotesToTrash,
                     onRetry = viewModel::retryHomeLoad,
                 )
                 AppScreen.SETTINGS -> SettingsScreen(

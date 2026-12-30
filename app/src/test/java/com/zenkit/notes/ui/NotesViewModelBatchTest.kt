@@ -204,4 +204,47 @@ class NotesViewModelBatchTest : NotesViewModelTestSupport() {
         assertNull(store.notesState.value.single().libraryId)
         assertEquals(listOf(NotesEvent.ActionFailed), events)
     }
+
+    @Test
+    fun unarchiveNotesUnarchivesEverySelectedNoteOnce() = runTest(dispatcher) {
+        store.seedNote(note(id = 1).copy(archivedAt = 10L))
+        store.seedNote(note(id = 2).copy(archivedAt = 11L))
+        store.seedNote(note(id = 3).copy(archivedAt = 12L))
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        vm.unarchiveNotes(listOf(1L, 2L, 1L))
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L, 2L), store.unarchivedIds)
+        assertEquals(listOf(3L), store.archivedState.value.map { it.id })
+        assertEquals(listOf(1L, 2L), store.notesState.value.map { it.id }.sorted())
+        assertEquals(listOf(NotesEvent.NoteUnarchived), events)
+    }
+
+    @Test
+    fun unarchiveNotesFailureReportsActionFailed() = runTest(dispatcher) {
+        store.seedNote(note(id = 1).copy(archivedAt = 10L))
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        store.failUnarchive = true
+        vm.unarchiveNotes(listOf(1L))
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L), store.archivedState.value.map { it.id })
+        assertEquals(listOf(NotesEvent.ActionFailed), events)
+    }
+
+    @Test
+    fun unarchiveNotesIgnoresEmptyInput() = runTest(dispatcher) {
+        val vm = createVm()
+        val events = collectEvents(vm)
+
+        vm.unarchiveNotes(emptyList())
+        advanceUntilIdle()
+
+        assertTrue(store.unarchivedIds.isEmpty())
+        assertTrue(events.isEmpty())
+    }
 }

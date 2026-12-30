@@ -720,6 +720,27 @@ class NotesViewModel(
         }
     }
 
+    /** Unarchives every id in one serialized pass and reports a single result event. */
+    fun unarchiveNotes(ids: List<Long>) {
+        val unique = ids.distinct()
+        if (unique.isEmpty()) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                var changed = false
+                var failed = false
+                for (id in unique) {
+                    if (runCatching { store.unarchive(id) }.isSuccess) {
+                        changed = true
+                    } else {
+                        failed = true
+                    }
+                }
+                if (changed) _events.tryEmit(NotesEvent.NoteUnarchived)
+                if (failed) _events.tryEmit(NotesEvent.ActionFailed)
+            }
+        }
+    }
+
     /** Moves every id to the trash in one serialized pass. */
     fun moveNotesToTrash(ids: List<Long>) {
         val unique = ids.distinct()

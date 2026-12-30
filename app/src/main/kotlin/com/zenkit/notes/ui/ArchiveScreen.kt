@@ -1,5 +1,6 @@
 package com.zenkit.notes.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -51,13 +52,20 @@ import com.zenkit.notes.R
 import com.zenkit.notes.domain.ArchiveSort
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteSearch
+import com.zenkit.notes.domain.NoteSelection
 import com.zenkit.notes.domain.NoteText
 import com.zenkit.notes.domain.NoteTimeFilter
 import com.zenkit.notes.ui.components.AppIcon
 import com.zenkit.notes.ui.components.AppIconKind
+import com.zenkit.notes.ui.components.ConfirmDialog
 import com.zenkit.notes.ui.components.EmptyState
 import com.zenkit.notes.ui.components.FilterPill
+import com.zenkit.notes.ui.components.LongSetSaver
 import com.zenkit.notes.ui.components.NotesSnackbarHost
+import com.zenkit.notes.ui.components.SelectionAction
+import com.zenkit.notes.ui.components.SelectionBottomBar
+import com.zenkit.notes.ui.components.SelectionCheck
+import com.zenkit.notes.ui.components.SelectionTopBar
 import com.zenkit.notes.ui.components.TextFieldValueSaver
 import com.zenkit.notes.ui.components.noteTimeText
 import com.zenkit.notes.ui.components.pressable
@@ -82,6 +90,8 @@ fun ArchiveScreen(
     onClearFilters: () -> Unit,
     onUnarchive: (Note) -> Unit,
     onMoveToTrash: (Note) -> Unit,
+    onBatchUnarchive: (List<Long>) -> Unit,
+    onBatchMoveToTrash: (List<Long>) -> Unit,
     onRetry: () -> Unit,
 ) {
     val palette = LocalNotesPalette.current
@@ -92,19 +102,94 @@ fun ArchiveScreen(
             value = System.currentTimeMillis()
         }
     }
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    var selectedIds by rememberSaveable(stateSaver = LongSetSaver) { mutableStateOf(emptySet<Long>()) }
+    var showBatchTrashDialog by rememberSaveable { mutableStateOf(false) }
+    val selectionMode = selecting
+    val visibleIds = remember(state.notes) { state.notes.map { it.id } }
+    LaunchedEffect(visibleIds) {
+        selectedIds = NoteSelection.prune(selectedIds, visibleIds)
+        if (visibleIds.isEmpty() && selecting) {
+            selecting = false
+            selectedIds = emptySet()
+        }
+    }
+    LaunchedEffect(state.loadFailed) {
+        if (state.loadFailed) {
+            selecting = false
+            selectedIds = emptySet()
+            showBatchTrashDialog = false
+        }
+    }
+    BackHandler(enabled = selectionMode) {
+        selecting = false
+        selectedIds = emptySet()
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = palette.background,
         topBar = {
-            SubScreenTopBar(
-                title = stringResource(R.string.archive_title),
-                backLabel = stringResource(R.string.editor_back),
-                palette = palette,
-                onBack = onBack,
-            )
+            if (selectionMode) {
+                SelectionTopBar(
+                    count = selectedIds.size,
+                    allSelected = NoteSelection.allSelected(selectedIds, visibleIds),
+                    palette = palette,
+                    onClose = {
+                        selecting = false
+                        selectedIds = emptySet()
+                    },
+                    onToggleAll = {
+                        selectedIds = NoteSelection.toggleAll(selectedIds, visibleIds)
+                    },
+                )
+            } else {
+                SubScreenTopBar(
+                    title = stringResource(R.string.archive_title),
+                    backLabel = stringResource(R.string.editor_back),
+                    palette = palette,
+                    onBack = onBack,
+                    action = {
+                        if (state.notes.isNotEmpty()) {
+                            TextButton(onClick = { selecting = true }) {
+                                Text(
+                                    text = stringResource(R.string.note_select),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    },
+                )
+            }
         },
         snackbarHost = { NotesSnackbarHost(hostState = snackbarHostState) },
+        bottomBar = {
+            if (selectionMode) {
+                SelectionBottomBar(palette) {
+                    SelectionAction(
+                        icon = AppIconKind.Restore,
+                        label = stringResource(R.string.archive_unarchive),
+                        tint = palette.text,
+                        enabled = selectedIds.isNotEmpty(),
+                        onClick = {
+                            val ids = selectedIds.toList()
+                            selecting = false
+                            selectedIds = emptySet()
+                            onBatchUnarchive(ids)
+                        },
+                    )
+                    SelectionAction(
+                        icon = AppIconKind.Trash,
+                        label = stringResource(R.string.selection_move_trash),
+                        tint = palette.danger,
+                        enabled = selectedIds.isNotEmpty(),
+                        onClick = { showBatchTrashDialog = true },
+                    )
+                }
+            }
+        },
     ) { inner ->
         when {
             state.loadFailed -> Box(
@@ -190,6 +275,17 @@ fun ArchiveScreen(
                                 palette = palette,
                                 nowMillis = nowMillis,
                                 zone = zone,
+                                selectionMode = selectionMode,
+                                selected = note.id in selectedIds,
+                                onToggleSelect = {
+                                    selectedIds = NoteSelection.toggle(selectedIds, note.id)
+                                },
+                                onLongPress = {
+                                    if (!selectionMode) {
+                                        selecting = true
+                                        selectedIds = selectedIds + note.id
+                                    }
+                                },
                                 onUnarchive = { onUnarchive(note) },
                                 onMoveToTrash = { onMoveToTrash(note) },
                             )
@@ -198,6 +294,22 @@ fun ArchiveScreen(
                 }
             }
         }
+    }
+
+    if (showBatchTrashDialog) {
+        ConfirmDialog(
+            title = stringResource(R.string.selection_trash_dialog_title, selectedIds.size),
+            message = stringResource(R.string.delete_dialog_message),
+            confirmLabel = stringResource(R.string.delete_dialog_confirm),
+            onConfirm = {
+                val ids = selectedIds.toList()
+                showBatchTrashDialog = false
+                selecting = false
+                selectedIds = emptySet()
+                onBatchMoveToTrash(ids)
+            },
+            onDismiss = { showBatchTrashDialog = false },
+        )
     }
 }
 
@@ -372,29 +484,48 @@ private fun ArchiveNoteCard(
     palette: NotesPalette,
     nowMillis: Long,
     zone: ZoneId,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onToggleSelect: () -> Unit,
+    onLongPress: () -> Unit,
     onUnarchive: () -> Unit,
     onMoveToTrash: () -> Unit,
 ) {
     val title = NoteText.displayTitle(note.title, note.blocks).ifBlank { stringResource(R.string.note_untitled) }
     val preview = NoteText.preview(note.title, note.blocks)
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(NotesShapes.Panel)
+            .pressable(scaleDown = 0.98f, onLongClick = onLongPress) {
+                if (selectionMode) onToggleSelect()
+            },
         shape = NotesShapes.Panel,
         color = palette.surface,
-        border = BorderStroke(1.dp, palette.hairline),
+        border = BorderStroke(
+            if (selected) 1.5.dp else 1.dp,
+            if (selected) palette.accent else palette.hairline,
+        ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 15.dp, end = 10.dp, top = 12.dp, bottom = 6.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = palette.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (selectionMode) {
+                    Spacer(Modifier.width(8.dp))
+                    SelectionCheck(selected = selected, palette = palette)
+                }
+            }
             if (preview.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -416,25 +547,27 @@ private fun ArchiveNoteCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.muted,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onUnarchive) {
-                    Text(
-                        text = stringResource(R.string.archive_unarchive),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.accent,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                TextButton(onClick = onMoveToTrash) {
-                    Text(
-                        text = stringResource(R.string.archive_move_trash),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.danger,
-                    )
+            if (!selectionMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onUnarchive) {
+                        Text(
+                            text = stringResource(R.string.archive_unarchive),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.accent,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    TextButton(onClick = onMoveToTrash) {
+                        Text(
+                            text = stringResource(R.string.archive_move_trash),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.danger,
+                        )
+                    }
                 }
             }
         }

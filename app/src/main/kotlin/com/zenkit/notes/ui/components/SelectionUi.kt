@@ -22,8 +22,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -35,6 +37,11 @@ import androidx.compose.ui.unit.dp
 import com.zenkit.notes.R
 import com.zenkit.notes.ui.theme.NotesPalette
 import com.zenkit.notes.ui.theme.NotesShapes
+
+val LongSetSaver = listSaver<Set<Long>, Long>(
+    save = { it.toList() },
+    restore = { it.toSet() },
+)
 
 @Composable
 fun SelectionCheck(
@@ -150,14 +157,16 @@ fun RowScope.SelectionAction(
     icon: AppIconKind,
     label: String,
     tint: Color,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .weight(1f)
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(NotesShapes.Control)
-            .pressable(scaleDown = 0.94f, onClick = onClick)
+            .pressable(enabled = enabled, scaleDown = 0.94f, onClick = onClick)
             .semantics { contentDescription = label }
             .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

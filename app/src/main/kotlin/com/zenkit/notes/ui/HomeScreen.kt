@@ -49,7 +49,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -102,6 +101,7 @@ import com.zenkit.notes.ui.components.EmptyState
 import com.zenkit.notes.ui.components.FilterPill
 import com.zenkit.notes.ui.components.LibraryNameDialog
 import com.zenkit.notes.ui.components.LibraryPickerDialog
+import com.zenkit.notes.ui.components.LongSetSaver
 import com.zenkit.notes.ui.components.NotesLoading
 import com.zenkit.notes.ui.components.NotesSheet
 import com.zenkit.notes.ui.components.NotesSnackbarHost
@@ -122,11 +122,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
-
-private val LongSetSaver = listSaver<Set<Long>, Long>(
-    save = { it.toList() },
-    restore = { it.toSet() },
-)
 
 @Composable
 fun HomeScreen(

@@ -699,6 +699,48 @@ class NotesViewModel(
         }
     }
 
+    /** Archives every id in one serialized pass and reports a single result event. */
+    fun archiveNotes(ids: List<Long>) {
+        val unique = ids.distinct()
+        if (unique.isEmpty()) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                var changed = false
+                var failed = false
+                for (id in unique) {
+                    if (runCatching { store.archive(id, clock()) }.isSuccess) {
+                        changed = true
+                    } else {
+                        failed = true
+                    }
+                }
+                if (changed) _events.tryEmit(NotesEvent.NoteArchived)
+                if (failed) _events.tryEmit(NotesEvent.ActionFailed)
+            }
+        }
+    }
+
+    /** Moves every id to the trash in one serialized pass. */
+    fun moveNotesToTrash(ids: List<Long>) {
+        val unique = ids.distinct()
+        if (unique.isEmpty()) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                var changed = false
+                var failed = false
+                for (id in unique) {
+                    if (runCatching { store.moveToTrash(id, clock()) }.isSuccess) {
+                        changed = true
+                    } else {
+                        failed = true
+                    }
+                }
+                if (changed) _events.tryEmit(NotesEvent.NoteTrashed)
+                if (failed) _events.tryEmit(NotesEvent.ActionFailed)
+            }
+        }
+    }
+
     fun restoreNote(note: Note) {
         viewModelScope.launch {
             persistMutex.withLock {
@@ -931,6 +973,72 @@ class NotesViewModel(
                 }
             }
         }
+    }
+
+    /** Moves every id into [libraryId] (or out of all libraries when null). */
+    fun moveNotesToLibrary(ids: List<Long>, libraryId: Long?) {
+        val unique = ids.distinct()
+        if (unique.isEmpty()) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                val libraryName = if (libraryId == null) {
+                    null
+                } else {
+                    val found = runCatching { store.allLibraries() }.getOrNull()?.firstOrNull { it.id == libraryId }
+                    if (found == null) {
+                        _events.tryEmit(NotesEvent.ActionFailed)
+                        return@withLock
+                    }
+                    found.name
+                }
+                moveNotesToLibraryLocked(unique, libraryId, libraryName)
+            }
+        }
+    }
+
+    /** Creates a library when needed, then moves every id into it in one pass. */
+    fun moveNotesToNewLibrary(ids: List<Long>, name: String) {
+        val clean = LibraryRules.clean(name)
+        if (clean.isEmpty()) return
+        val unique = ids.distinct()
+        if (unique.isEmpty()) return
+        viewModelScope.launch {
+            persistMutex.withLock {
+                val all = runCatching { store.allLibraries() }.getOrNull()
+                if (all == null) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
+                val library = LibraryRules.findByName(clean, all)
+                    ?: runCatching { store.saveLibrary(clean) }.getOrNull()
+                if (library == null) {
+                    _events.tryEmit(NotesEvent.ActionFailed)
+                    return@withLock
+                }
+                moveNotesToLibraryLocked(unique, library.id, library.name)
+            }
+        }
+    }
+
+    private suspend fun moveNotesToLibraryLocked(ids: List<Long>, libraryId: Long?, libraryName: String?) {
+        var changed = false
+        var failed = false
+        for (id in ids) {
+            val reloaded = runCatching { store.findById(id) }
+            if (reloaded.isFailure) {
+                failed = true
+                continue
+            }
+            val latest = reloaded.getOrNull() ?: continue
+            if (latest.isTrashed || latest.libraryId == libraryId) continue
+            if (runCatching { store.save(latest.copy(libraryId = libraryId)) }.isSuccess) {
+                changed = true
+            } else {
+                failed = true
+            }
+        }
+        if (changed) _events.tryEmit(NotesEvent.NoteLibraryChanged(libraryName))
+        if (failed) _events.tryEmit(NotesEvent.ActionFailed)
     }
 
     private suspend fun cleanupImages(removed: List<Note>) {

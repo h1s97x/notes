@@ -4,9 +4,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -61,11 +63,13 @@ import java.time.ZoneId
 /**
  * Clickable with a springy press-down scale so buttons and cards feel responsive.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.pressable(
     enabled: Boolean = true,
     scaleDown: Float = 0.96f,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
@@ -74,17 +78,27 @@ fun Modifier.pressable(
         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "pressableScale",
     )
-    return this
+    val withScale = this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
         }
-        .clickable(
+    return if (onLongClick == null) {
+        withScale.clickable(
             interactionSource = interactionSource,
             indication = LocalIndication.current,
             enabled = enabled,
             onClick = onClick,
         )
+    } else {
+        withScale.combinedClickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            enabled = enabled,
+            onLongClick = onLongClick,
+            onClick = onClick,
+        )
+    }
 }
 
 /** Rounded floating snackbar matching the app look instead of the squared Material default. */

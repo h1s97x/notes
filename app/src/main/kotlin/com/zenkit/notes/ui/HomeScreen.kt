@@ -1,5 +1,6 @@
 package com.zenkit.notes.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -48,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,6 +88,7 @@ import com.zenkit.notes.domain.LibraryRules
 import com.zenkit.notes.domain.Note
 import com.zenkit.notes.domain.NoteHighlighter
 import com.zenkit.notes.domain.NoteSearch
+import com.zenkit.notes.domain.NoteSelection
 import com.zenkit.notes.domain.NoteSort
 import com.zenkit.notes.domain.NoteText
 import com.zenkit.notes.domain.NoteTimeFilter
@@ -104,6 +107,10 @@ import com.zenkit.notes.ui.components.NotesSheet
 import com.zenkit.notes.ui.components.NotesSnackbarHost
 import com.zenkit.notes.ui.components.PopupMenuItem
 import com.zenkit.notes.ui.components.PopupMenuSurface
+import com.zenkit.notes.ui.components.SelectionAction
+import com.zenkit.notes.ui.components.SelectionBottomBar
+import com.zenkit.notes.ui.components.SelectionCheck
+import com.zenkit.notes.ui.components.SelectionTopBar
 import com.zenkit.notes.ui.components.TagPill
 import com.zenkit.notes.ui.components.TextFieldValueSaver
 import com.zenkit.notes.ui.components.noteTimeText
@@ -115,6 +122,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
+
+private val LongSetSaver = listSaver<Set<Long>, Long>(
+    save = { it.toList() },
+    restore = { it.toSet() },
+)
 
 @Composable
 fun HomeScreen(
@@ -150,6 +162,10 @@ fun HomeScreen(
     onDeleteLibrary: (Long) -> Unit,
     onMoveNoteToLibrary: (Note, Long?) -> Unit,
     onMoveNoteToNewLibrary: (Note, String) -> Unit,
+    onBatchArchive: (List<Long>) -> Unit,
+    onBatchMoveToTrash: (List<Long>) -> Unit,
+    onBatchMoveToLibrary: (List<Long>, Long?) -> Unit,
+    onBatchMoveToNewLibrary: (List<Long>, String) -> Unit,
     onRenameTag: (String, String) -> Unit,
     onDeleteTag: (String) -> Unit,
     onRetryLoad: () -> Unit,
@@ -175,6 +191,15 @@ fun HomeScreen(
     var pendingRenameTag by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDeleteTag by rememberSaveable { mutableStateOf<String?>(null) }
     var movingNoteId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedIds by rememberSaveable(stateSaver = LongSetSaver) { mutableStateOf(emptySet<Long>()) }
+    var showBatchTrashDialog by rememberSaveable { mutableStateOf(false) }
+    var showBatchLibraryDialog by rememberSaveable { mutableStateOf(false) }
+    val selectionMode = selectedIds.isNotEmpty()
+    val visibleIds = remember(state.visibleNotes) { state.visibleNotes.map { it.id } }
+    LaunchedEffect(visibleIds) {
+        selectedIds = NoteSelection.prune(selectedIds, visibleIds)
+    }
+    BackHandler(enabled = selectionMode) { selectedIds = emptySet() }
     val librariesById = remember(state.libraries) { state.libraries.associateBy { it.id } }
     val notesById = remember(state.visibleNotes) { state.visibleNotes.associateBy { it.id } }
     val pendingDelete = pendingDeleteId?.let { notesById[it] }
@@ -186,93 +211,133 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = palette.background,
         topBar = {
-            HomeHeader(
-                state = state,
-                palette = palette,
-                onQueryChange = onQueryChange,
-                recentSearches = recentSearches,
-                onSearchSubmitted = onSearchSubmitted,
-                onRecentSearchSelected = onRecentSearchSelected,
-                onRemoveRecentSearch = onRemoveRecentSearch,
-                onClearSearchHistory = onClearSearchHistory,
-                onFilterClick = { showFilterSheet = true },
-                onLayoutToggle = onLayoutToggle,
-                onTimeFilterSelected = onTimeFilterSelected,
-                menuOpen = showMenu,
-                onMenuToggle = { showMenu = !showMenu },
-                onDismissMenu = { showMenu = false },
-                menuContent = {
-                    PopupMenuItem(
-                        text = stringResource(R.string.menu_trash) + if (state.trashCount > 0) " (${state.trashCount})" else "",
-                        icon = AppIconKind.Trash,
-                        tint = palette.text,
-                        onClick = {
-                            showMenu = false
-                            onOpenTrash()
-                        },
-                    )
-                    PopupMenuItem(
-                        text = stringResource(R.string.menu_archive) + if (state.archiveCount > 0) " (${state.archiveCount})" else "",
-                        icon = AppIconKind.Archive,
-                        tint = palette.text,
-                        onClick = {
-                            showMenu = false
-                            onOpenArchive()
-                        },
-                    )
-                    PopupMenuItem(
-                        text = stringResource(R.string.menu_manage_library),
-                        icon = AppIconKind.Library,
-                        tint = palette.text,
-                        onClick = {
-                            showMenu = false
-                            showLibrarySheet = true
-                        },
-                    )
-                    PopupMenuItem(
-                        text = stringResource(R.string.menu_export_backup),
-                        icon = AppIconKind.Copy,
-                        tint = palette.text,
-                        onClick = {
-                            showMenu = false
-                            onExportBackup()
-                        },
-                    )
-                    PopupMenuItem(
-                        text = stringResource(R.string.menu_import_backup),
-                        icon = AppIconKind.Restore,
-                        tint = palette.text,
-                        onClick = {
-                            showMenu = false
-                            onImportBackup()
-                        },
-                    )
-                    PopupMenuItem(
-                        text = stringResource(R.string.menu_settings),
-                        icon = AppIconKind.Settings,
-                        tint = palette.text,
-                        onClick = {
-                            showMenu = false
-                            onOpenSettings()
-                        },
-                    )
-                },
-                onTagSelected = onTagSelected,
-                onLibrarySelected = onLibrarySelected,
-                onManageLibraries = { showLibrarySheet = true },
-                onTogglePinnedFilter = onTogglePinnedFilter,
-                onClearFilters = onClearFilters,
-            )
+            if (selectionMode) {
+                SelectionTopBar(
+                    count = selectedIds.size,
+                    allSelected = NoteSelection.allSelected(selectedIds, visibleIds),
+                    palette = palette,
+                    onClose = { selectedIds = emptySet() },
+                    onToggleAll = { selectedIds = NoteSelection.toggleAll(selectedIds, visibleIds) },
+                )
+            } else {
+                HomeHeader(
+                    state = state,
+                    palette = palette,
+                    onQueryChange = onQueryChange,
+                    recentSearches = recentSearches,
+                    onSearchSubmitted = onSearchSubmitted,
+                    onRecentSearchSelected = onRecentSearchSelected,
+                    onRemoveRecentSearch = onRemoveRecentSearch,
+                    onClearSearchHistory = onClearSearchHistory,
+                    onFilterClick = { showFilterSheet = true },
+                    onLayoutToggle = onLayoutToggle,
+                    onTimeFilterSelected = onTimeFilterSelected,
+                    menuOpen = showMenu,
+                    onMenuToggle = { showMenu = !showMenu },
+                    onDismissMenu = { showMenu = false },
+                    menuContent = {
+                        PopupMenuItem(
+                            text = stringResource(R.string.menu_trash) + if (state.trashCount > 0) " (${state.trashCount})" else "",
+                            icon = AppIconKind.Trash,
+                            tint = palette.text,
+                            onClick = {
+                                showMenu = false
+                                onOpenTrash()
+                            },
+                        )
+                        PopupMenuItem(
+                            text = stringResource(R.string.menu_archive) + if (state.archiveCount > 0) " (${state.archiveCount})" else "",
+                            icon = AppIconKind.Archive,
+                            tint = palette.text,
+                            onClick = {
+                                showMenu = false
+                                onOpenArchive()
+                            },
+                        )
+                        PopupMenuItem(
+                            text = stringResource(R.string.menu_manage_library),
+                            icon = AppIconKind.Library,
+                            tint = palette.text,
+                            onClick = {
+                                showMenu = false
+                                showLibrarySheet = true
+                            },
+                        )
+                        PopupMenuItem(
+                            text = stringResource(R.string.menu_export_backup),
+                            icon = AppIconKind.Copy,
+                            tint = palette.text,
+                            onClick = {
+                                showMenu = false
+                                onExportBackup()
+                            },
+                        )
+                        PopupMenuItem(
+                            text = stringResource(R.string.menu_import_backup),
+                            icon = AppIconKind.Restore,
+                            tint = palette.text,
+                            onClick = {
+                                showMenu = false
+                                onImportBackup()
+                            },
+                        )
+                        PopupMenuItem(
+                            text = stringResource(R.string.menu_settings),
+                            icon = AppIconKind.Settings,
+                            tint = palette.text,
+                            onClick = {
+                                showMenu = false
+                                onOpenSettings()
+                            },
+                        )
+                    },
+                    onTagSelected = onTagSelected,
+                    onLibrarySelected = onLibrarySelected,
+                    onManageLibraries = { showLibrarySheet = true },
+                    onTogglePinnedFilter = onTogglePinnedFilter,
+                    onClearFilters = onClearFilters,
+                )
+            }
         },
         snackbarHost = { NotesSnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
-            NewNoteFab(
-                label = stringResource(
-                    if (state.selectedLibraryId != null) R.string.new_note_in_library else R.string.new_note,
-                ),
-                palette = palette,
-                onClick = onNewNote,
-            )
+            if (!selectionMode) {
+                NewNoteFab(
+                    label = stringResource(
+                        if (state.selectedLibraryId != null) R.string.new_note_in_library else R.string.new_note,
+                    ),
+                    palette = palette,
+                    onClick = onNewNote,
+                )
+            }
+        },
+        bottomBar = {
+            if (selectionMode) {
+                SelectionBottomBar(palette) {
+                    SelectionAction(
+                        icon = AppIconKind.Archive,
+                        label = stringResource(R.string.selection_archive),
+                        tint = palette.text,
+                        onClick = {
+                            val ids = selectedIds.toList()
+                            selectedIds = emptySet()
+                            onBatchArchive(ids)
+                        },
+                    )
+                    SelectionAction(
+                        icon = AppIconKind.Library,
+                        label = stringResource(R.string.selection_move_library),
+                        tint = palette.text,
+                        onClick = { showBatchLibraryDialog = true },
+                    )
+                    SelectionAction(
+                        icon = AppIconKind.Trash,
+                        label = stringResource(R.string.selection_move_trash),
+                        tint = palette.danger,
+                        onClick = { showBatchTrashDialog = true },
+                    )
+                }
+            }
         },
     ) { inner ->
         when {
@@ -360,7 +425,20 @@ fun HomeScreen(
                                 zone = zone,
                                 imageStore = imageStore,
                                 query = state.query,
-                                onOpen = { onOpenNote(note.id) },
+                                selectionMode = selectionMode,
+                                selected = note.id in selectedIds,
+                                onOpen = {
+                                    if (selectionMode) {
+                                        selectedIds = NoteSelection.toggle(selectedIds, note.id)
+                                    } else {
+                                        onOpenNote(note.id)
+                                    }
+                                },
+                                onLongPress = {
+                                    if (!selectionMode) {
+                                        selectedIds = selectedIds + note.id
+                                    }
+                                },
                                 onTogglePin = { onTogglePin(note) },
                                 onMoveToLibrary = { movingNoteId = note.id },
                                 onRemoveFromLibrary = { onMoveNoteToLibrary(note, null) },
@@ -376,7 +454,20 @@ fun HomeScreen(
                                 nowMillis = nowMillis,
                                 zone = zone,
                                 query = state.query,
-                                onOpen = { onOpenNote(note.id) },
+                                selectionMode = selectionMode,
+                                selected = note.id in selectedIds,
+                                onOpen = {
+                                    if (selectionMode) {
+                                        selectedIds = NoteSelection.toggle(selectedIds, note.id)
+                                    } else {
+                                        onOpenNote(note.id)
+                                    }
+                                },
+                                onLongPress = {
+                                    if (!selectionMode) {
+                                        selectedIds = selectedIds + note.id
+                                    }
+                                },
                                 onTogglePin = { onTogglePin(note) },
                                 onMoveToLibrary = { movingNoteId = note.id },
                                 onRemoveFromLibrary = { onMoveNoteToLibrary(note, null) },
@@ -556,6 +647,44 @@ fun HomeScreen(
                 onDeleteLibrary(library.id)
             },
             onDismiss = { pendingDeleteLibraryId = null },
+        )
+    }
+
+    if (showBatchTrashDialog) {
+        ConfirmDialog(
+            title = stringResource(R.string.selection_trash_dialog_title, selectedIds.size),
+            message = stringResource(R.string.delete_dialog_message),
+            confirmLabel = stringResource(R.string.delete_dialog_confirm),
+            onConfirm = {
+                val ids = selectedIds.toList()
+                showBatchTrashDialog = false
+                selectedIds = emptySet()
+                onBatchMoveToTrash(ids)
+            },
+            onDismiss = { showBatchTrashDialog = false },
+        )
+    }
+
+    if (showBatchLibraryDialog) {
+        LibraryPickerDialog(
+            title = stringResource(R.string.selection_move_library_title, selectedIds.size),
+            currentId = -1L,
+            libraries = state.libraries,
+            counts = state.libraryCounts,
+            palette = palette,
+            onSelect = { id ->
+                val ids = selectedIds.toList()
+                showBatchLibraryDialog = false
+                selectedIds = emptySet()
+                onBatchMoveToLibrary(ids, id)
+            },
+            onCreate = { name ->
+                val ids = selectedIds.toList()
+                showBatchLibraryDialog = false
+                selectedIds = emptySet()
+                onBatchMoveToNewLibrary(ids, name)
+            },
+            onDismiss = { showBatchLibraryDialog = false },
         )
     }
 }
@@ -1185,6 +1314,7 @@ private fun NoteCardMenu(
     onRemoveFromLibrary: () -> Unit,
     onArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
+    onSelect: () -> Unit,
 ) {
     val density = LocalDensity.current
     val offsetY = with(density) { 30.dp.roundToPx() }
@@ -1214,6 +1344,15 @@ private fun NoteCardMenu(
                 properties = PopupProperties(focusable = true),
             ) {
                 PopupMenuSurface(modifier = Modifier.width(178.dp)) {
+                    PopupMenuItem(
+                        text = stringResource(R.string.note_select),
+                        icon = AppIconKind.Check,
+                        tint = palette.text,
+                        onClick = {
+                            onDismiss()
+                            onSelect()
+                        },
+                    )
                     PopupMenuItem(
                         text = stringResource(if (note.pinned) R.string.note_unpin else R.string.note_pin),
                         icon = if (note.pinned) AppIconKind.PinFilled else AppIconKind.Pin,
@@ -1312,7 +1451,10 @@ private fun ListNoteCard(
     nowMillis: Long,
     zone: ZoneId,
     query: String,
+    selectionMode: Boolean,
+    selected: Boolean,
     onOpen: () -> Unit,
+    onLongPress: () -> Unit,
     onTogglePin: () -> Unit,
     onMoveToLibrary: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
@@ -1330,11 +1472,14 @@ private fun ListNoteCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(NotesShapes.Panel)
-            .pressable(scaleDown = 0.98f, onClick = onOpen)
+            .pressable(scaleDown = 0.98f, onClick = onOpen, onLongClick = onLongPress)
             .semantics { contentDescription = openLabel },
         shape = NotesShapes.Panel,
         color = palette.surface,
-        border = BorderStroke(1.dp, palette.hairline),
+        border = BorderStroke(
+            if (selected) 1.5.dp else 1.dp,
+            if (selected) palette.accent else palette.hairline,
+        ),
     ) {
         Row(
             modifier = Modifier
@@ -1390,18 +1535,28 @@ private fun ListNoteCard(
                     }
                 }
             }
-            NoteCardMenu(
-                note = note,
-                palette = palette,
-                menuOpen = menuOpen,
-                onToggleMenu = { menuOpen = !menuOpen },
-                onDismiss = { menuOpen = false },
-                onTogglePin = onTogglePin,
-                onMoveToLibrary = onMoveToLibrary,
-                onRemoveFromLibrary = onRemoveFromLibrary,
-                onArchive = onArchive,
-                onMoveToTrash = onMoveToTrash,
-            )
+            if (selectionMode) {
+                Box(
+                    modifier = Modifier.size(30.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SelectionCheck(selected = selected, palette = palette)
+                }
+            } else {
+                NoteCardMenu(
+                    note = note,
+                    palette = palette,
+                    menuOpen = menuOpen,
+                    onToggleMenu = { menuOpen = !menuOpen },
+                    onDismiss = { menuOpen = false },
+                    onTogglePin = onTogglePin,
+                    onMoveToLibrary = onMoveToLibrary,
+                    onRemoveFromLibrary = onRemoveFromLibrary,
+                    onArchive = onArchive,
+                    onMoveToTrash = onMoveToTrash,
+                    onSelect = onLongPress,
+                )
+            }
         }
     }
 }
@@ -1417,7 +1572,10 @@ private fun GridNoteCard(
     zone: ZoneId,
     imageStore: ImageStore,
     query: String,
+    selectionMode: Boolean,
+    selected: Boolean,
     onOpen: () -> Unit,
+    onLongPress: () -> Unit,
     onTogglePin: () -> Unit,
     onMoveToLibrary: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
@@ -1436,11 +1594,14 @@ private fun GridNoteCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(NotesShapes.Panel)
-            .pressable(scaleDown = 0.98f, onClick = onOpen)
+            .pressable(scaleDown = 0.98f, onClick = onOpen, onLongClick = onLongPress)
             .semantics { contentDescription = openLabel },
         shape = NotesShapes.Panel,
         color = palette.surface,
-        border = BorderStroke(1.dp, palette.hairline),
+        border = BorderStroke(
+            if (selected) 1.5.dp else 1.dp,
+            if (selected) palette.accent else palette.hairline,
+        ),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (thumbName != null) {
@@ -1462,18 +1623,28 @@ private fun GridNoteCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    NoteCardMenu(
-                        note = note,
-                        palette = palette,
-                        menuOpen = menuOpen,
-                        onToggleMenu = { menuOpen = !menuOpen },
-                        onDismiss = { menuOpen = false },
-                        onTogglePin = onTogglePin,
-                        onMoveToLibrary = onMoveToLibrary,
-                        onRemoveFromLibrary = onRemoveFromLibrary,
-                        onArchive = onArchive,
-                        onMoveToTrash = onMoveToTrash,
-                    )
+                    if (selectionMode) {
+                        Box(
+                            modifier = Modifier.size(30.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SelectionCheck(selected = selected, palette = palette)
+                        }
+                    } else {
+                        NoteCardMenu(
+                            note = note,
+                            palette = palette,
+                            menuOpen = menuOpen,
+                            onToggleMenu = { menuOpen = !menuOpen },
+                            onDismiss = { menuOpen = false },
+                            onTogglePin = onTogglePin,
+                            onMoveToLibrary = onMoveToLibrary,
+                            onRemoveFromLibrary = onRemoveFromLibrary,
+                            onArchive = onArchive,
+                            onMoveToTrash = onMoveToTrash,
+                            onSelect = onLongPress,
+                        )
+                    }
                 }
                 if (preview.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))

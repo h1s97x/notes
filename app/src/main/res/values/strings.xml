@@ -112,6 +112,20 @@
     <string name="note_archive">归档</string>
     <string name="note_pinned_desc">已置顶</string>
 
+    <!-- 多选与批量操作 -->
+    <string name="selection_selected">已选中</string>
+    <string name="selection_unselected">未选中</string>
+    <string name="selection_count">已选 %1$d 项</string>
+    <string name="selection_select_all">全选</string>
+    <string name="selection_clear_all">取消全选</string>
+    <string name="selection_close">退出多选</string>
+    <string name="note_select">多选</string>
+    <string name="selection_archive">归档</string>
+    <string name="selection_move_library">移到笔记库</string>
+    <string name="selection_move_trash">移入回收站</string>
+    <string name="selection_trash_dialog_title">将选中的 %1$d 条便签移入回收站？</string>
+    <string name="selection_move_library_title">移动 %1$d 条便签到笔记库</string>
+
     <!-- 日期时间 -->
     <string name="date_with_weekday">%1$d月%2$d日 %3$s</string>
     <string name="weekday_mon">周一</string>

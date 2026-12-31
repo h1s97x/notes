@@ -387,4 +387,44 @@
     <string name="action_failed">操作失败，请稍后重试</string>
     <string name="loading">加载中…</string>
     <string name="tag_icon_desc">标签</string>
+
+    <!-- 桌面小组件 -->
+    <string name="widget_label">便签小组件</string>
+    <string name="widget_description">在桌面展示最近的便签或指定的一条便签</string>
+    <string name="widget_title">便签</string>
+    <string name="widget_new">＋ 新建</string>
+    <string name="widget_empty">还没有便签\n点这里新建一条</string>
+    <string name="widget_single_missing">便签不存在或已不可用\n点这里打开便签</string>
+    <string name="widget_load_failed">无法读取便签\n点这里打开应用重试</string>
+    <string name="widget_row_meta">%1$s · %2$s</string>
+    <string name="widget_config_title">小组件设置</string>
+    <string name="widget_config_section_content">显示内容</string>
+    <string name="widget_config_section_sort">排序</string>
+    <string name="widget_config_section_appearance">外观</string>
+    <string name="widget_config_mode_recent">最近便签</string>
+    <string name="widget_config_mode_single">指定便签</string>
+    <string name="widget_config_recent_hint">展示最近的便签，最多 5 条，实际条数随小组件高度调整。</string>
+    <string name="widget_config_sort_hint">置顶便签始终排在最前。</string>
+    <string name="widget_config_sort_updated">最近修改</string>
+    <string name="widget_config_sort_created">最近创建</string>
+    <string name="widget_config_sort_title">按标题</string>
+    <string name="widget_config_pick_note">选择便签</string>
+    <string name="widget_config_change_note">更换便签</string>
+    <string name="widget_config_pick_title">选择一条便签</string>
+    <string name="widget_config_pick_cancel">取消</string>
+    <string name="widget_config_no_notes">还没有便签，先在应用里新建一条再回来设置。</string>
+    <string name="widget_config_loading">正在读取便签…</string>
+    <string name="widget_config_load_failed">无法读取便签，请稍后重试。</string>
+    <string name="widget_config_retry">重试</string>
+    <string name="widget_config_selected_missing">所选便签不存在或已归档、移入回收站，请重新选择。</string>
+    <string name="widget_config_transparent">透明背景</string>
+    <string name="widget_config_transparent_desc">开启后不显示卡片底色，文字可读性取决于壁纸。</string>
+    <string name="widget_config_font_size">字号</string>
+    <string name="widget_config_font_small">小</string>
+    <string name="widget_config_font_standard">标准</string>
+    <string name="widget_config_font_large">大</string>
+    <string name="widget_config_save">保存</string>
+    <string name="widget_config_cancel">取消</string>
+    <string name="widget_open_app">打开便签应用</string>
+    <string name="widget_new_note">新建便签</string>
 </resources>

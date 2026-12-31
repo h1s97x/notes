@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -66,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class AppScreen { HOME, TRASH, ARCHIVE, SETTINGS }
 
@@ -468,6 +470,7 @@ class NotesViewModel(
     private var focusNonce = 0L
     private var debounceJob: Job? = null
     private var saveJob: Job? = null
+    private var widgetOpenJob: Job? = null
     private val persistMutex = Mutex()
 
     private val history = EditHistory<DraftSnapshot>(
@@ -1262,6 +1265,28 @@ class NotesViewModel(
             libraryId = selectedLibraryId.value,
             isLoading = false,
         )
+    }
+
+    /**
+     * Opens [noteId], or a new draft when null, after a tap on the home-screen widget.
+     * If another note is open, it is saved and closed first; when that save fails the
+     * current editor stays open so no unsaved text is lost.
+     */
+    fun openFromWidget(noteId: Long?) {
+        widgetOpenJob?.cancel()
+        widgetOpenJob = viewModelScope.launch {
+            _screen.value = AppScreen.HOME
+            val current = _editorState.value
+            if (current != null) {
+                closeEditor()
+                val closed = withTimeoutOrNull(WIDGET_CLOSE_TIMEOUT_MS) {
+                    _editorState.first { it == null }
+                    true
+                }
+                if (closed != true) return@launch
+            }
+            if (noteId != null) openNote(noteId) else openNewNote()
+        }
     }
 
     fun openNote(id: Long) {
@@ -2264,6 +2289,7 @@ class NotesViewModel(
         private const val MAX_HISTORY = 60
         private const val COALESCE_WINDOW_MS = 1800L
         private const val SEARCH_DEBOUNCE_MS = 250L
+        private const val WIDGET_CLOSE_TIMEOUT_MS = 3_000L
         private const val COALESCE_TITLE = -1L
 
         fun factory(

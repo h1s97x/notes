@@ -1,5 +1,6 @@
 package com.zenkit.notes
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,6 +16,7 @@ import com.zenkit.notes.domain.ThemeMode
 import com.zenkit.notes.ui.NotesApp
 import com.zenkit.notes.ui.NotesViewModel
 import com.zenkit.notes.ui.theme.NotesTheme
+import com.zenkit.notes.widget.NoteWidgetIntents
 
 class MainActivity : ComponentActivity() {
     private val viewModel: NotesViewModel by viewModels {
@@ -50,6 +52,28 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     imageStore = (application as NotesApplication).container.imageStore,
                 )
+            }
+        }
+        if (savedInstanceState == null) handleWidgetIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWidgetIntent(intent)
+    }
+
+    private fun handleWidgetIntent(intent: Intent?) {
+        val action = intent?.action ?: return
+        when (action) {
+            NoteWidgetIntents.ACTION_OPEN_NOTE -> {
+                val noteId = intent.getLongExtra(NoteWidgetIntents.EXTRA_NOTE_ID, -1L)
+                intent.action = null
+                if (noteId > 0L) viewModel.openFromWidget(noteId)
+            }
+            NoteWidgetIntents.ACTION_NEW_NOTE -> {
+                intent.action = null
+                viewModel.openFromWidget(null)
             }
         }
     }

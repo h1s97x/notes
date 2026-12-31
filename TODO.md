@@ -93,7 +93,7 @@
 ### 需要真机 / 独立环境
 
 - [ ] **真机验证**：目前只在 Android 16（API 36）headless 模拟器（软件渲染）上验证过，未在真机测试触感反馈、输入法联动、系统返回手势与文件选择器。
-- [ ] **独立构建环境**：`zenkit-common` 以本地 composite build 方式通过 `-PzenkitCommonPath` 引入；仓库已有 `.cnb.yml` 推送同步任务，但尚未验证干净环境构建，也未发布过 release 签名包。
+- [ ] **独立构建环境与远端 CI**：`zenkit-common` 以本地 composite build 方式通过 `-PzenkitCommonPath` 引入；仓库 `.cnb.yml` 已配置 `main.push` 与 `main.pull_request` 检查流水线并补齐 Kover 覆盖率门禁，但尚未在 CNB 服务端实际触发验证（含 PR 作业不引用密钥、不同步 GitHub），也未发布过 release 签名包。
 - [ ] **系统回调路径**：手势防误触开启时右滑选块与系统文本选择的交互、Photo Picker 多选 9 张上限、SAF 导出 / 导入在不同厂商 ROM 上的表现。
 
 ## 已知限制
@@ -129,7 +129,7 @@
 ### 测试
 
 - JVM 单元测试覆盖 `domain/` 全部纯逻辑（含 `MiniJson`、`TableData`、`BlockCodec`、行内格式重叠与编辑偏移边界、不规则表格导出、排序与搜索边界、FTS 分词与高亮、时间范围边界、归档筛选排序、标签重命名合并、搜索历史清洗编码、列表缩进与上下移动等）、`NoteRepository` 导入与归档及 FTS 索引同步 / 标签全局更新事务逻辑、`NoteEntity` 旧数据映射、`LoadedFlow` 读取失败回退、`TextFieldValueSaver` 光标选区保存恢复、`EditorUiState` / `HomeUiState` 纯状态，以及首页分页 / 数据库查询条件 / 时间筛选 / 搜索索引 / 解码缓存 / 最近搜索、标签管理、备份图片导出还原、多选批量归档 / 取消归档 / 移入回收站 / 恢复 / 彻底删除 / 移库与归档流程、小组件配置编解码 / 内容筛选 / 高度换算 / 偏好存储与小组件打开便签保存切换流程的 ViewModel / 单测（446 个用例）；Compose 界面、桌面小组件实际渲染与启动器交互、导出渲染（PDF / 长图）与真实 Room 大表 / 大文件 / 真实迁移表现没有自动化测试，靠模拟器实测（见 [docs/manual-acceptance.md](docs/manual-acceptance.md)）。
-- 每次改动后需重跑 `:app:testDebugUnitTest :app:assembleDebug` 并至少抽查受影响界面的深浅色截图。
+- 每次改动后需重跑 `:app:testDebugUnitTest :app:assembleDebug :app:ktlintCheck :app:koverVerifyDebug`（或本地追加 `-PzenkitCommonPath`）并至少抽查受影响界面的深浅色截图；Kover debug 行覆盖率基线 28.34%，门槛 24%，新增未覆盖代码时需补测或说明。
 
 ## 后续计划（建议优先级）
 
@@ -139,6 +139,7 @@
 - [x] 归档列表搜索 / 时间筛选 / 排序、标签全局重命名与删除、首页最近搜索历史已落地（0.0.4）。
 - [x] 首页、归档列表与回收站多选批量操作（批量归档 / 移到笔记库 / 移入回收站 / 取消归档 / 恢复 / 彻底删除）已落地（0.0.5）。
 - [x] 桌面小组件（最近便签 / 指定便签、排序、透明背景与字号配置、点击打开便签或新建、便签变化自动刷新）已落地（0.0.6）。
+- [x] CI 与覆盖率铺设：`main.push` / `main.pull_request` 均运行单测、构建、ktlint、Kover 报告与门槛校验，Kover 行覆盖率门槛 24%（基线 28.34%），README 与工程文档同步完成（0.0.7）。
 - [x] 备份导入去重策略（按标题 + 创建时间 + 更新时间 + 块内容指纹跳过重复并提示数量）。
 - [x] 备份内嵌图片数据（导出写入 Base64 图片、导入还原图片，兼容 v1 无图备份；ZIP 备份格式未做）。
 - [ ] 将稳定的色板、通用弹层与图标下沉到共享库 `zenkit-common`（需先确认第二个复用方；本仓约束暂不修改 `zenkit-common`，保留待办）。

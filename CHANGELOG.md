@@ -2,6 +2,17 @@
 
 本文件记录「便签」的用户可见变化与重要修复。日期为本机日期，版本号对齐 `app/build.gradle.kts`。
 
+## [0.0.7] - 2027-01-01
+
+### 新增
+
+- **CI 与覆盖率门禁**：`.cnb.yml` 新增 `main.pull_request` 流水线 `pull-request-check`，PR 创建、重新打开或源分支推送时运行单元测试、debug 构建、ktlint 检查与 Kover 覆盖率报告 / 门槛校验，不引用密钥、不同步 GitHub；`main.push` 的 `build-and-test` 同步补齐 Kover 报告与门槛校验任务，GitHub 同步仍只在 `main.push` 执行。
+- **Kover 行覆盖率门槛**：`app/build.gradle.kts` 配置 debug 变体验证规则，行覆盖率不得低于 24%（当前基线 28.34%，3138 / 11074 行），低于门槛时 `koverVerifyDebug` 失败。
+
+### 变更
+
+- README 新增「CI 与覆盖率」章节，同步更新 `docs/ENGINEERING.md` 的 CI 命令、覆盖率门槛与基线数据；不改变业务功能，不新增运行时依赖。
+
 ## [0.0.6] - 2027-01-01
 
 ### 新增
